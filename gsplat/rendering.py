@@ -320,6 +320,7 @@ def rasterization(
     velocities: Optional[Tensor] = None,  # [..., N, 3]
     rays_time: Optional[Tensor] = None,  # [..., C, H, W]
     lidar_phase_modeling: bool = False,
+    return_median_range: bool = False,
 ) -> Tuple[Tensor, Tensor, Dict]:
     """Rasterize a set of 3D Gaussians (N) to a batch of image planes (C).
 
@@ -615,6 +616,19 @@ def rasterization(
             f"{type(renderer_config).__name__} requires with_eval3d=True; "
             "the non-eval3d path only supports RendererConfig_MixedBatch."
         )
+    if return_median_range:
+        if camera_model != "lidar" or not (with_ut and with_eval3d):
+            raise ValueError(
+                "return_median_range requires LiDAR with_ut=True and with_eval3d=True"
+            )
+        if not render_mode_has_hit_distance(render_mode):
+            raise ValueError("return_median_range requires a hit-distance render_mode")
+        if not isinstance(renderer_config, RendererConfig_MixedBatch):
+            raise ValueError("return_median_range requires RendererConfig_MixedBatch")
+        if torch.is_grad_enabled():
+            raise ValueError(
+                "return_median_range is inference-only; use torch.no_grad() or torch.inference_mode()"
+            )
     renderer_config_impl = _renderer_config_type(renderer_config)
 
     # Both paths run the single C++ orchestrator. `distributed` is honored as
@@ -661,6 +675,7 @@ def rasterization(
         isect_offsets,
         tile_width,
         tile_height,
+        median_range,
     ) = _make_lazy_cuda_func("rasterization_3dgs")(
         means.contiguous(),
         covars.contiguous() if covars is not None else None,
@@ -714,6 +729,7 @@ def rasterization(
         velocities.contiguous() if velocities is not None else None,
         rays_time.contiguous() if rays_time is not None else None,
         lidar_phase_modeling,
+        return_median_range,
     )
 
     if absgrad and not with_eval3d:
@@ -749,6 +765,8 @@ def rasterization(
         "n_cameras": C,
     }
 
+    if return_median_range:
+        meta["median_range"] = median_range
     if extra_signals is not None:
         meta["render_extra_signals"] = render_extra_signals
     if return_normals:

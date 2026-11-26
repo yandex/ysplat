@@ -273,6 +273,7 @@ __device__ __forceinline__ void process_batch_gaussians_fwd(
         nullptr,
         nullptr,
         nullptr,
+        nullptr,
         nullptr
     );
 }

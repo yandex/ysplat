@@ -62,6 +62,7 @@ struct Rasterization3DGSResult
     at::Tensor isect_offsets;
     int64_t tile_width;
     int64_t tile_height;
+    at::Tensor median_range;
 };
 
 template<>
@@ -89,7 +90,8 @@ struct TorchArgDef<Rasterization3DGSResult>
             r.flatten_ids,
             r.isect_offsets,
             r.tile_width,
-            r.tile_height
+            r.tile_height,
+            r.median_range
         );
     }
 };
@@ -851,10 +853,21 @@ Rasterization3DGSResult rasterization_3dgs(
     int64_t world_size,
     const at::optional<at::Tensor> &velocities,
     const at::optional<at::Tensor> &rays_time,
-    bool lidar_phase_modeling
+    bool lidar_phase_modeling,
+    bool return_median_range
 )
 {
     DEVICE_GUARD(means);
+    TORCH_CHECK(
+        !return_median_range
+            || (with_ut && with_eval3d && camera_model == CameraModelType::LIDAR && use_hit_distance
+                && renderer_config == static_cast<int64_t>(RendererConfig::MIXED_BATCH)),
+        "return_median_range requires LiDAR UT/Eval3D hit-distance rendering with MixedBatch"
+    );
+    TORCH_CHECK(
+        !return_median_range || !at::GradMode::is_enabled(),
+        "return_median_range is inference-only"
+    );
 
     TORCH_CHECK(
         !velocities.has_value() || (with_ut && with_eval3d), "velocities require with_ut=True and with_eval3d=True"
@@ -1454,6 +1467,7 @@ Rasterization3DGSResult rasterization_3dgs(
     at::Tensor render_alphas;
     at::Tensor render_normals = at::empty({0}, means.options());
     at::Tensor render_depth_moments = at::empty({0}, means.options().dtype(at::kFloat));
+    at::Tensor median_range = at::empty({0}, means.options().dtype(at::kFloat));
     at::Tensor absgrad_holder;
     at::Tensor raster_isect_offsets = isect_offsets.contiguous();
     at::Tensor raster_flatten_ids   = isects.flatten_ids.contiguous();
@@ -1505,7 +1519,8 @@ Rasterization3DGSResult rasterization_3dgs(
                 false, // unsafe_masked_tile_outputs (safe default: masked tiles write defined outputs)
                 return_depth_dispersion && start == 0,
                 contiguous_velocities,
-                raster_rays_time
+                raster_rays_time,
+                return_median_range && start == 0
             );
             render_color_chunks.push_back(raster.renders);
             if(!render_alphas.defined())
@@ -1519,6 +1534,10 @@ Rasterization3DGSResult rasterization_3dgs(
             if(start == 0 && raster.depth_moments.has_value())
             {
                 render_depth_moments = raster.depth_moments.value();
+            }
+            if(start == 0 && raster.median_range.has_value())
+            {
+                median_range = raster.median_range.value();
             }
         }
 #    if GSPLAT_BUILD_3DGS
@@ -1593,6 +1612,7 @@ Rasterization3DGSResult rasterization_3dgs(
     result.isect_offsets        = isect_offsets;
     result.tile_width           = tile_width;
     result.tile_height          = tile_height;
+    result.median_range         = median_range;
     return result;
 }
 

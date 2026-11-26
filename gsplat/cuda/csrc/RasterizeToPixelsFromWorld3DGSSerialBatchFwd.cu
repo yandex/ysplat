@@ -104,6 +104,7 @@ __global__ void
         int32_t *__restrict__ last_ids,            // [B, C, image_height, image_width] optional
         int32_t *__restrict__ sample_counts,       // [B, C, image_height, image_width] optional
         float *__restrict__ depth_moments,     // [B, C, image_height, image_width, 4] optional
+        float *__restrict__ median_range,
         // Optional CSR batch-state persistence (for MixedBatch bwd reuse). See
         // RasterizeCSR.cuh.
         // Storage layout: [total_batches][state_dim][pixels_per_tile] fp32.
@@ -188,6 +189,10 @@ __global__ void
     if(depth_moments != nullptr)
     {
         depth_moments += static_cast<uint64_t>(iid) * image_height * image_width * DEPTH_MOMENT_COUNT;
+    }
+    if(median_range != nullptr)
+    {
+        median_range += static_cast<uint64_t>(iid) * image_height * image_width;
     }
     if(backgrounds != nullptr)
     {
@@ -412,6 +417,7 @@ __global__ void
     int32_t n_accumulated[PIXELS_PER_THREAD] = {0};
     float pix_out[PIXELS_PER_THREAD][CDIM]   = {0.f};
     vec3 normal_out[PIXELS_PER_THREAD]       = {};
+    float median_distance[PIXELS_PER_THREAD] = {};
     float depth_first_moment[PIXELS_PER_THREAD]      = {};
     float depth_second_moment[PIXELS_PER_THREAD]     = {};
     float log_depth_first_moment[PIXELS_PER_THREAD]  = {};
@@ -491,7 +497,8 @@ __global__ void
             depth_moments != nullptr ? depth_first_moment : nullptr,
             depth_moments != nullptr ? depth_second_moment : nullptr,
             depth_moments != nullptr ? log_depth_first_moment : nullptr,
-            depth_moments != nullptr ? log_depth_second_moment : nullptr
+            depth_moments != nullptr ? log_depth_second_moment : nullptr,
+            median_range != nullptr ? median_distance : nullptr
         );
 
         // --- Batch-boundary persist ---------------------------------------
@@ -593,6 +600,10 @@ __global__ void
             {
                 sample_counts[pc[p].pix_id] = n_accumulated[p];
             }
+            if(median_range != nullptr)
+            {
+                median_range[pc[p].pix_id] = median_distance[p];
+            }
             if(depth_moments != nullptr)
             {
                 const uint32_t offset = pc[p].pix_id * DEPTH_MOMENT_COUNT;
@@ -653,7 +664,8 @@ void launch_rasterize_to_pixels_from_world_3dgs_serial_batch_fwd_impl(
     at::optional<at::Tensor> normals,       // [..., C, image_height, image_width, 3]
     at::Tensor fwd_batch_state,             // [total_batches, state_dim, pixels_per_tile] fp32
     at::Tensor fwd_depth_moment_state,      // [total_batches, 4, pixels_per_tile] fp32
-    at::optional<at::Tensor> depth_moments
+    at::optional<at::Tensor> depth_moments,
+    at::optional<at::Tensor> median_range
 )
 {
     // Note: quats need to be normalized before passing in.
@@ -818,6 +830,7 @@ void launch_rasterize_to_pixels_from_world_3dgs_serial_batch_fwd_impl(
             data_ptr_or_null<int32_t>(last_ids.defined(), last_ids),
             data_ptr_or_null<int32_t>(sample_counts),
             data_ptr_or_null<float>(depth_moments),
+            data_ptr_or_null<float>(median_range),
             // CSR batch state persistence.
             data_ptr_or_null<const int32_t>(total_batches > 0, batch_offsets),
             data_ptr_or_null<float>(total_batches > 0, fwd_batch_state),
@@ -883,7 +896,8 @@ void launch_rasterize_to_pixels_from_world_3dgs_serial_batch_fwd_kernel(
     at::optional<at::Tensor> normals,       // [..., C, image_height, image_width, 3]
     at::Tensor fwd_batch_state,             // [total_batches, state_dim, pixels_per_tile] fp32
     at::Tensor fwd_depth_moment_state,      // [total_batches, 4, pixels_per_tile] fp32
-    at::optional<at::Tensor> depth_moments
+    at::optional<at::Tensor> depth_moments,
+    at::optional<at::Tensor> median_range
 )
 {
     launch_rasterize_to_pixels_from_world_3dgs_serial_batch_fwd_impl(
@@ -926,7 +940,8 @@ void launch_rasterize_to_pixels_from_world_3dgs_serial_batch_fwd_kernel(
         normals,
         fwd_batch_state,
         fwd_depth_moment_state,
-        depth_moments
+        depth_moments,
+        median_range
     );
 }
 } // namespace gsplat

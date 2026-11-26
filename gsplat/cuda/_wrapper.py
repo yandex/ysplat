@@ -2399,6 +2399,7 @@ def rasterize_to_pixels_eval3d_extra(
     return_last_ids: bool = True,
     unsafe_masked_tile_outputs: bool = False,
     return_depth_dispersion: bool = False,
+    return_median_range: bool = False,
 ) -> Tuple:
     """Rasterizes Gaussians to pixels, returning extra information for debugging.
 
@@ -2463,6 +2464,7 @@ def rasterize_to_pixels_eval3d_extra(
         sample_counts,
         render_normals,
         depth_moments,
+        median_range,
     ) = _make_lazy_cuda_func("rasterize_to_pixels_from_world_3dgs")(
         means.contiguous(),
         quats.contiguous(),
@@ -2497,11 +2499,16 @@ def rasterize_to_pixels_eval3d_extra(
         return_last_ids,
         unsafe_masked_tile_outputs,
         return_depth_dispersion,
+        None,
+        None,
+        return_median_range,
     )
 
     outputs = (render_colors, render_alphas, last_ids, sample_counts, render_normals)
     if return_depth_dispersion:
         outputs += (depth_moments,)
+    if return_median_range:
+        outputs += (median_range,)
     return outputs
 
 
