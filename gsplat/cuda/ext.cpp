@@ -1250,8 +1250,8 @@ TORCH_LIBRARY(gsplat, m)
         "__torch__.torch.classes.gsplat.BivariateWindshieldModelParameters? external_distortion_params, Tensor "
         "tile_offsets, Tensor flatten_ids, bool return_sample_counts, bool use_hit_distance, bool return_normals, int "
         "renderer_config, bool return_last_ids, bool unsafe_masked_tile_outputs=False, bool "
-        "return_depth_dispersion=False, Tensor? velocities=None, Tensor? rays_time=None) -> (Tensor, Tensor, Tensor?, "
-        "Tensor?, Tensor?, Tensor?)"
+        "return_depth_dispersion=False, Tensor? velocities=None, Tensor? rays_time=None, bool "
+        "exact_parallel_batch_cutoff=False) -> (Tensor, Tensor, Tensor?, Tensor?, Tensor?, Tensor?)"
     );
 
 #if GSPLAT_BUILD_3DGS

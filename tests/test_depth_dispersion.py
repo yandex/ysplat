@@ -6,7 +6,12 @@ import pytest
 import torch
 
 import gsplat
-from gsplat.rendering import RendererConfig_ParallelBatch, rasterization
+from gsplat.rendering import (
+    RendererConfig_MixedBatch,
+    RendererConfig_ParallelBatch,
+    rasterization,
+    render_mode_has_color,
+)
 
 
 pytestmark = [
@@ -306,3 +311,65 @@ def test_depth_dispersion_requires_eval3d():
         match="return_depth_dispersion=True requires with_eval3d=True",
     ):
         _render(requires_grad=False, with_eval3d=False)
+
+
+@pytest.mark.parametrize("render_mode", ["RGB+ED", "RGB+D", "ED", "D"])
+@pytest.mark.parametrize("channel_chunk", [1, 4])
+@torch.inference_mode()
+def test_parallel_depth_preserves_cross_batch_cutoff(render_mode, channel_chunk):
+    # The first batch leaves T above the cutoff. The far Gaussian in the
+    # next batch crosses it and must not contribute to any output channel.
+    device = torch.device("cuda")
+    count = 257
+    means = torch.zeros((count, 3), device=device)
+    means[:, 2] = 5.0
+    means[-1, 2] = 300.0
+    quats = torch.zeros((count, 4), device=device)
+    quats[:, 0] = 1.0
+    opacities = torch.full((count,), 0.02, device=device)
+    opacities[-1] = 0.99
+    colors = torch.full((count, 3), 0.2, device=device)
+    colors[-1] = 0.8
+    signals = torch.ones((count, 2), device=device)
+    signals[-1] = 3.0
+    kwargs = dict(
+        means=means,
+        quats=quats,
+        scales=torch.full_like(means, 0.5),
+        opacities=opacities,
+        colors=colors if render_mode_has_color(render_mode) else None,
+        extra_signals=signals,
+        viewmats=torch.eye(4, device=device)[None],
+        Ks=torch.tensor(
+            [[[1.0, 0.0, 0.5], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]]], device=device
+        ),
+        width=1,
+        height=1,
+        tile_size=16,
+        channel_chunk=channel_chunk,
+        eps2d=0.0,
+        packed=False,
+        with_ut=True,
+        with_eval3d=True,
+        render_mode=render_mode,
+    )
+    reference, alpha, reference_meta = gsplat.rasterization(
+        **kwargs, renderer_config=RendererConfig_MixedBatch()
+    )
+    actual, actual_alpha, actual_meta = gsplat.rasterization(
+        **kwargs, renderer_config=RendererConfig_ParallelBatch()
+    )
+    depth_channel = 3 if render_mode_has_color(render_mode) else 0
+    expected_depth = torch.full_like(reference[..., depth_channel], 5.0)
+    if render_mode in ("RGB+D", "D"):
+        expected_depth *= alpha[..., 0]
+    torch.testing.assert_close(reference[..., depth_channel], expected_depth)
+    assert alpha.item() < 0.999
+    torch.testing.assert_close(actual, reference, atol=2e-5, rtol=2e-5)
+    torch.testing.assert_close(actual_alpha, alpha, atol=2e-5, rtol=2e-5)
+    torch.testing.assert_close(
+        actual_meta["render_extra_signals"],
+        reference_meta["render_extra_signals"],
+        atol=2e-5,
+        rtol=2e-5,
+    )

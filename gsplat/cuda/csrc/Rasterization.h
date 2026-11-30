@@ -599,7 +599,7 @@ struct TorchArgDef<RasterizeToPixelsFromWorld3DGSResult>
 };
 
 // Dispatcher entry for rasterize_to_pixels_from_world_3dgs, registered for both
-// the CUDA and AutogradCUDA keys. It runs the state-light forward directly when
+// the CUDA and AutogradCUDA keys. It runs the forward directly when
 // no tensor input requires grad (or under no-grad / inference); otherwise it
 // routes through the C++ custom autograd Function so backward is owned by the
 // extension. Defined in Rasterization.cpp; bound in ext.cpp.
@@ -637,6 +637,7 @@ RasterizeToPixelsFromWorld3DGSResult rasterize_to_pixels_from_world_3dgs(
     bool unsafe_masked_tile_outputs,
     bool return_depth_dispersion,
     const at::optional<at::Tensor> &velocities, // [..., N, 3]
-    const at::optional<at::Tensor> &rays_time   // [..., C, H, W]
+    const at::optional<at::Tensor> &rays_time,  // [..., C, H, W]
+    bool exact_parallel_batch_cutoff = false
 );
 } // namespace gsplat

@@ -1458,6 +1458,8 @@ Rasterization3DGSResult rasterization_3dgs(
     at::Tensor raster_isect_offsets = isect_offsets.contiguous();
     at::Tensor raster_flatten_ids   = isects.flatten_ids.contiguous();
     const int64_t channels          = projected_features.size(-1);
+    const bool exact_parallel_batch_cutoff
+        = append_depth && !return_depth_dispersion && renderer_config == static_cast<int64_t>(RendererConfig::PARALLEL_BATCH);
     for(int64_t start = 0; start < channels; start += channel_chunk)
     {
         const int64_t end         = std::min(start + channel_chunk, channels);
@@ -1505,7 +1507,8 @@ Rasterization3DGSResult rasterization_3dgs(
                 false, // unsafe_masked_tile_outputs (safe default: masked tiles write defined outputs)
                 return_depth_dispersion && start == 0,
                 contiguous_velocities,
-                raster_rays_time
+                raster_rays_time,
+                exact_parallel_batch_cutoff
             );
             render_color_chunks.push_back(raster.renders);
             if(!render_alphas.defined())

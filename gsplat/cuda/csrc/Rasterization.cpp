@@ -3557,9 +3557,8 @@ namespace
 // Single dispatcher entry for rasterize_to_pixels_from_world_3dgs, registered
 // for both the CUDA and AutogradCUDA keys. needs_custom_autograd() mirrors
 // apply()'s grad-attachment criterion: under no-grad / inference (or when no
-// tensor input requires grad) it runs the state-light forward directly;
-// otherwise it routes through the C++ custom autograd Function. Defined in
-// Rasterization.cpp; bound in ext.cpp.
+// tensor input requires grad) it runs the forward directly; otherwise it
+// routes through the C++ custom autograd Function. Bound in ext.cpp.
 RasterizeToPixelsFromWorld3DGSResult rasterize_to_pixels_from_world_3dgs(
     // Gaussian parameters
     const at::Tensor &means,                     // [..., N, 3]
@@ -3599,7 +3598,8 @@ RasterizeToPixelsFromWorld3DGSResult rasterize_to_pixels_from_world_3dgs(
     bool unsafe_masked_tile_outputs,
     bool return_depth_dispersion,
     const at::optional<at::Tensor> &velocities, // [..., N, 3]
-    const at::optional<at::Tensor> &rays_time   // [..., C, H, W]
+    const at::optional<at::Tensor> &rays_time,  // [..., C, H, W]
+    bool exact_parallel_batch_cutoff
 )
 {
 #if !GSPLAT_BUILD_3DGUT
@@ -3633,10 +3633,8 @@ RasterizeToPixelsFromWorld3DGSResult rasterize_to_pixels_from_world_3dgs(
         auto optional_outputs                       = allocate_eval3d_optional_outputs(
             means, viewmats0, image_width, image_height, return_sample_counts, return_normals
         );
-        // Only the pure-render path can take the state-light fwd-only shortcut:
-        // requesting last_ids or sample_counts forces the full forward (the
-        // shared forward TORCH_CHECKs that combination).
-        const bool fwd_only = !(return_last_ids || return_sample_counts);
+        // Exact cutoff or traversal metadata requires the full forward.
+        const bool fwd_only = !(exact_parallel_batch_cutoff || return_last_ids || return_sample_counts);
         auto fwd            = rasterize_to_pixels_from_world_3dgs_fwd(
             means,
             quats,
