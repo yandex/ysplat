@@ -536,7 +536,8 @@ __device__ __forceinline__ WorldRay compute_world_ray(
             // TODO: use at least 3x64b loads instead of 6x32b
             ray.ray_org    = {rays[pix_id * 6 + 0], rays[pix_id * 6 + 1], rays[pix_id * 6 + 2]};
             ray.ray_dir    = {rays[pix_id * 6 + 3], rays[pix_id * 6 + 4], rays[pix_id * 6 + 5]};
-            ray.valid_flag = true;
+            // A zero direction is an inactive explicit ray.
+            ray.valid_flag = ray.ray_dir.x != 0.0f || ray.ray_dir.y != 0.0f || ray.ray_dir.z != 0.0f;
         }
     }
     return ray;

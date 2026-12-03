@@ -1157,7 +1157,7 @@ TORCH_LIBRARY(gsplat, m)
         "global_z_order, bool return_depth_dispersion, bool use_hit_distance, bool return_normals, int renderer_config, "
         "str? process_group_name, int world_size, Tensor? velocities=None, Tensor? rays_time=None, bool "
         "lidar_phase_modeling=False) -> (Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, "
-        "Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, int, int)"
+        "Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, int, int)"
     );
 #endif
 
