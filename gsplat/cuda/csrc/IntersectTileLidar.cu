@@ -15,8 +15,12 @@
  * limitations under the License.
  */
 
+#include <algorithm>
+
 #include <ATen/Dispatch.h>
 #include <ATen/core/Tensor.h>
+#include <c10/cuda/CUDAException.h>
+#include <c10/cuda/CUDAGuard.h>
 #include <c10/cuda/CUDAStream.h>
 #include <cooperative_groups.h>
 
@@ -500,5 +504,39 @@ void launch_intersect_tile_lidar_kernel(
             );
         }
     );
+}
+
+static __global__ void remap_lidar_phase_flatten_ids_kernel(
+    int32_t *flatten_ids, int64_t count, uint32_t num_gaussians
+)
+{
+    const int64_t first  = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const int64_t stride = static_cast<int64_t>(gridDim.x) * blockDim.x;
+    for(int64_t index = first; index < count; index += stride)
+    {
+        const auto id           = static_cast<uint32_t>(flatten_ids[index]);
+        const uint32_t slot     = id / num_gaussians;
+        const uint32_t gaussian = id - slot * num_gaussians;
+        const uint32_t image    = slot >> 1;
+        flatten_ids[index]      = static_cast<int32_t>(image * num_gaussians + gaussian);
+    }
+}
+
+void launch_remap_lidar_phase_flatten_ids(at::Tensor &flatten_ids, uint32_t num_gaussians)
+{
+    const int64_t count = flatten_ids.numel();
+    if(count == 0)
+    {
+        return;
+    }
+
+    constexpr int threads = 256;
+    const auto blocks     = std::min<int64_t>((count + threads - 1) / threads, 65535);
+    const c10::cuda::CUDAGuard device_guard(flatten_ids.device());
+    const auto stream = c10::cuda::getCurrentCUDAStream(flatten_ids.get_device());
+    remap_lidar_phase_flatten_ids_kernel<<<blocks, threads, 0, stream.stream()>>>(
+        flatten_ids.data_ptr<int32_t>(), count, num_gaussians
+    );
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 } // namespace gsplat
