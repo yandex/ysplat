@@ -22,6 +22,7 @@
 #include <torch/torch.h>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <tuple>
 #include <vector>
@@ -1433,10 +1434,24 @@ Rasterization3DGSResult rasterization_3dgs(
 
     if(lidar_phase_modeling)
     {
-        const at::Tensor flatten_ids_long = isects.flatten_ids.to(at::kLong);
-        const at::Tensor image_index      = at::floor_divide(flatten_ids_long, 2 * N);
-        const at::Tensor gaussian_index   = at::remainder(at::remainder(flatten_ids_long, 2 * N), N);
-        isects.flatten_ids                = (image_index * N + gaussian_index).to(at::kInt);
+        constexpr int64_t max_phase_slots = int64_t{std::numeric_limits<int32_t>::max()} + 1;
+        const bool int32_ids              = isects.flatten_ids.scalar_type() == at::kInt;
+        if(int32_ids && isects.flatten_ids.is_contiguous() && N > 0 && N <= max_phase_slots / 2
+           && I <= max_phase_slots / (2 * N))
+        {
+            launch_remap_lidar_phase_flatten_ids(isects.flatten_ids, static_cast<uint32_t>(N));
+        }
+        else if(I == 1 && int32_ids && N < max_phase_slots)
+        {
+            isects.flatten_ids.remainder_(N);
+        }
+        else
+        {
+            const at::Tensor flatten_ids_long = isects.flatten_ids.to(at::kLong);
+            const at::Tensor image_index      = at::floor_divide(flatten_ids_long, 2 * N);
+            const at::Tensor gaussian_index   = at::remainder(at::remainder(flatten_ids_long, 2 * N), N);
+            isects.flatten_ids                = (image_index * N + gaussian_index).to(at::kInt);
+        }
         const int64_t slot_dim            = isects.tiles_per_gauss.dim() - 1;
         isects.tiles_per_gauss
             = isects.tiles_per_gauss.narrow(slot_dim, 0, N) + isects.tiles_per_gauss.narrow(slot_dim, N, N);

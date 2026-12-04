@@ -200,6 +200,8 @@ void launch_intersect_tile_lidar_kernel(
     at::optional<at::Tensor> flatten_ids      // [n_isects]
 );
 
+void launch_remap_lidar_phase_flatten_ids(at::Tensor &flatten_ids, uint32_t num_gaussians);
+
 void launch_intersect_offset_kernel(
     // inputs
     const at::Tensor isect_ids, // [n_isects]
