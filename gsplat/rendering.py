@@ -489,6 +489,8 @@ def rasterization(
         with_ut: Whether to use Unscented Transform (UT) for projection. Default is False.
         with_eval3d: Whether to calculate Gaussian response in 3D world space, instead
             of 2D image space. Default is False.
+        rays: Optional explicit world-space rays for eval3d. A zero direction
+            marks an inactive ray, which receives background/zero outputs.
         return_normals: Whether to compute and return accumulated normals per pixel.
             Normals are computed from Gaussian quaternions (canonical normal = (0,0,1)
             transformed by rotation, flipped if facing away from ray). Requires
@@ -502,6 +504,9 @@ def rasterization(
             equal twice the corresponding weighted variance. Requires
             ``with_eval3d=True``. An exact zero hit distance is clamped to the
             smallest positive float for the logarithm. Default is False.
+            Static ParallelBatch renders also provide
+            ``meta["depth_moment_sample_counts"]``: the number of accepted
+            Gaussian contributions per pixel (int32, not differentiable).
         global_z_order: Whether to use z-depth (True) or Euclidean distance (False) for
             sorting Gaussians during rasterization. When True, Gaussians are sorted by their
             z-coordinate in camera space. When False, they are sorted by their Euclidean
@@ -646,6 +651,7 @@ def rasterization(
         render_extra_signals,
         render_normals,
         render_depth_moments,
+        render_depth_sample_counts,
         means2d_absgrad,
         batch_ids,
         camera_ids,
@@ -762,6 +768,8 @@ def rasterization(
             log_normalized,
         ) = _depth_dispersions_from_linear_moments(render_depth_moments, weight_sum)
         meta["depth_linear_moments"] = render_depth_moments
+        if render_depth_sample_counts.numel():
+            meta["depth_moment_sample_counts"] = render_depth_sample_counts
         meta["depth_moment_weight_sum"] = weight_sum
         meta["depth_squared_dispersion_unnormalized"] = depth_unnormalized
         meta["depth_squared_dispersion"] = depth_normalized
