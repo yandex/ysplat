@@ -48,6 +48,7 @@ struct Rasterization3DGSResult
     at::Tensor render_extra_signals;
     at::Tensor render_normals;
     at::Tensor render_depth_moments;
+    at::Tensor render_depth_sample_counts;
     at::Tensor means2d_absgrad;
     at::Tensor batch_ids;
     at::Tensor camera_ids;
@@ -76,6 +77,7 @@ struct TorchArgDef<Rasterization3DGSResult>
             r.render_extra_signals,
             r.render_normals,
             r.render_depth_moments,
+            r.render_depth_sample_counts,
             r.means2d_absgrad,
             r.batch_ids,
             r.camera_ids,
@@ -1469,6 +1471,10 @@ Rasterization3DGSResult rasterization_3dgs(
     at::Tensor render_alphas;
     at::Tensor render_normals = at::empty({0}, means.options());
     at::Tensor render_depth_moments = at::empty({0}, means.options().dtype(at::kFloat));
+    at::Tensor render_depth_sample_counts = at::empty({0}, means.options().dtype(at::kInt));
+    const bool return_depth_sample_counts = return_depth_dispersion
+        && renderer_config == static_cast<int64_t>(RendererConfig::PARALLEL_BATCH)
+        && !velocities.has_value();
     at::Tensor absgrad_holder;
     at::Tensor raster_isect_offsets = isect_offsets.contiguous();
     at::Tensor raster_flatten_ids   = isects.flatten_ids.contiguous();
@@ -1514,7 +1520,7 @@ Rasterization3DGSResult rasterization_3dgs(
                 external_distortion_params,
                 raster_isect_offsets,
                 raster_flatten_ids,
-                false, // return_sample_counts
+                return_depth_sample_counts && start == 0,
                 use_hit_distance,
                 return_normals && start == 0,
                 renderer_config,
@@ -1537,6 +1543,10 @@ Rasterization3DGSResult rasterization_3dgs(
             if(start == 0 && raster.depth_moments.has_value())
             {
                 render_depth_moments = raster.depth_moments.value();
+            }
+            if(start == 0 && raster.sample_counts.has_value())
+            {
+                render_depth_sample_counts = raster.sample_counts.value();
             }
         }
 #    if GSPLAT_BUILD_3DGS
@@ -1604,6 +1614,7 @@ Rasterization3DGSResult rasterization_3dgs(
     result.render_extra_signals = render_extra_signals;
     result.render_normals       = render_normals;
     result.render_depth_moments = render_depth_moments;
+    result.render_depth_sample_counts = render_depth_sample_counts;
     result.means2d_absgrad      = absgrad_holder;
     result.tiles_per_gauss      = isects.tiles_per_gauss;
     result.isect_ids            = isects.isect_ids;
