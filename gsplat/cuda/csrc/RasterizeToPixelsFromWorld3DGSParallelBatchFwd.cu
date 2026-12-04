@@ -170,7 +170,6 @@ template<
     uint32_t TILE_SIZE,
     uint32_t CTA_SIZE,
     bool ReturnNormals,
-    bool ReturnMoments,
     bool UseHitDistance,
     SaturationTPolicy SaturationPolicy,
     typename scalar_t
@@ -202,8 +201,7 @@ __device__ __forceinline__ void process_batch_gaussians_fwd(
     vec3 (&normal_out)[TILE_SIZE * TILE_SIZE / CTA_SIZE],
     int32_t (&cur_idx)[TILE_SIZE * TILE_SIZE / CTA_SIZE],
     int32_t (&n_accumulated)[TILE_SIZE * TILE_SIZE / CTA_SIZE],
-    uint32_t &done_mask,
-    float (&moments)[DEPTH_MOMENT_COUNT][TILE_SIZE * TILE_SIZE / CTA_SIZE]
+    uint32_t &done_mask
 )
 {
     constexpr uint32_t LOGICAL_BATCH     = TILE_SIZE * TILE_SIZE;
@@ -272,10 +270,10 @@ __device__ __forceinline__ void process_batch_gaussians_fwd(
         cur_idx,
         n_accumulated,
         done_mask,
-        ReturnMoments ? moments[DEPTH_FIRST_MOMENT] : nullptr,
-        ReturnMoments ? moments[DEPTH_SECOND_MOMENT] : nullptr,
-        ReturnMoments ? moments[LOG_DEPTH_FIRST_MOMENT] : nullptr,
-        ReturnMoments ? moments[LOG_DEPTH_SECOND_MOMENT] : nullptr
+        nullptr,
+        nullptr,
+        nullptr,
+        nullptr
     );
 }
 
@@ -292,7 +290,6 @@ template<
     uint32_t TILE_SIZE,
     uint32_t CTA_SIZE,
     bool ReturnNormals,
-    bool ReturnMoments,
     bool UseHitDistance,
     bool ForBackward,
     typename scalar_t
@@ -339,8 +336,7 @@ __global__ void
         uint16_t *__restrict__ compose_c_stop,  // [num_tiles, pixels_per_tile], or
                                                 // null in fwd-only mode
         scalar_t *__restrict__ fwd_batch_state, // [total_batches, state_dim, pixels_per_tile]
-        ushort2 *__restrict__ partials_meta,    // [total_batches, pixels_per_tile]
-        float *__restrict__ fwd_depth_moment_state
+        ushort2 *__restrict__ partials_meta     // [total_batches, pixels_per_tile]
     )
 {
     constexpr uint32_t PIXELS_PER_THREAD = TILE_SIZE * TILE_SIZE / CTA_SIZE;
@@ -485,7 +481,6 @@ __global__ void
     float T_init_used[PIXELS_PER_THREAD];
     float transmittance_threshold[PIXELS_PER_THREAD];
     bool chain_saturated[PIXELS_PER_THREAD];
-    float moments[DEPTH_MOMENT_COUNT][PIXELS_PER_THREAD] = {};
     float pix_out[PIXELS_PER_THREAD][CDIM] = {};
     vec3 normal_out[PIXELS_PER_THREAD]     = {};
     int32_t cur_idx[PIXELS_PER_THREAD];
@@ -586,7 +581,6 @@ __global__ void
         TILE_SIZE,
         CTA_SIZE,
         ReturnNormals,
-        ReturnMoments,
         UseHitDistance,
         ForBackward ? SaturationTPolicy::StorePostSaturationT : SaturationTPolicy::KeepPreAndCapturePostSaturationT,
         scalar_t
@@ -616,8 +610,7 @@ __global__ void
       normal_out,
       cur_idx,
       n_accumulated,
-      done_mask,
-      moments);
+      done_mask);
 
     // -- Persist the per-batch summary --------------------------------------
     // Persist this batch's partial state only for real rays. Invalid rays
@@ -664,15 +657,6 @@ __global__ void
                 for(uint32_t k = 0; k < CDIM; ++k)
                 {
                     slot_view.setFeature(k, pix_out[p][k]);
-                }
-                if constexpr(ReturnMoments)
-                {
-#    pragma unroll
-                    for(uint32_t k = 0; k < DEPTH_MOMENT_COUNT; ++k)
-                    {
-                        fwd_depth_moment_state[(static_cast<int64_t>(slot) * DEPTH_MOMENT_COUNT + k)
-                                              * pixels_per_tile + pix_rank_in_tile] = moments[k][p];
-                    }
                 }
                 if constexpr(ReturnNormals)
                 {
@@ -734,7 +718,6 @@ template<
     uint32_t TILE_SIZE,
     uint32_t CTA_SIZE,
     bool ReturnNormals,
-    bool ReturnMoments,
     bool ForBackward,
     // When false (unsafe_masked_tile_outputs=True), the masked-tile safe-store
     // below compiles out — masked outputs are left undefined. Mirrors the
@@ -776,9 +759,7 @@ __global__ void
         scalar_t *__restrict__ render_alphas,
         scalar_t *__restrict__ render_normals,
         int32_t *__restrict__ last_ids,
-        int32_t *__restrict__ sample_counts,
-        float *__restrict__ fwd_depth_moment_state,
-        float *__restrict__ depth_moments
+        int32_t *__restrict__ sample_counts
     )
 {
     constexpr uint32_t PIXELS_PER_THREAD = TILE_SIZE * TILE_SIZE / CTA_SIZE;
@@ -813,10 +794,6 @@ __global__ void
     tile_offsets             += image_index * tiles_per_image;
     render_colors            += image_index * image_area * CDIM;
     render_alphas            += image_index * image_area;
-    if constexpr(ReturnMoments)
-    {
-        depth_moments += static_cast<int64_t>(image_index) * image_area * DEPTH_MOMENT_COUNT;
-    }
     if constexpr(ReturnNormals)
     {
         render_normals += image_index * image_area * 3;
@@ -885,14 +862,6 @@ __global__ void
                         = backgrounds == nullptr ? 0.0f : static_cast<float>(backgrounds[k]);
                 }
                 render_alphas[pix_id] = 0.0f;
-                if constexpr(ReturnMoments)
-                {
-#    pragma unroll
-                    for(uint32_t k = 0; k < DEPTH_MOMENT_COUNT; ++k)
-                    {
-                        depth_moments[static_cast<int64_t>(pix_id) * DEPTH_MOMENT_COUNT + k] = 0.0f;
-                    }
-                }
                 if constexpr(ReturnNormals)
                 {
                     render_normals[pix_id * 3 + 0] = 0.0f;
@@ -963,7 +932,6 @@ __global__ void
 
     // -- Scan batch summaries front-to-back ---------------------------------
     float T_cum[PIXELS_PER_THREAD];
-    float moments[DEPTH_MOMENT_COUNT][PIXELS_PER_THREAD] = {};
     float pix_cum[PIXELS_PER_THREAD][CDIM] = {};
     vec3 normal_cum[PIXELS_PER_THREAD]     = {};
     int32_t last_idx_global[PIXELS_PER_THREAD];
@@ -1020,16 +988,6 @@ __global__ void
                     normal_cum[p].x     = normal_cum[p].x + T_cum[p] * normal_p.x;
                     normal_cum[p].y     = normal_cum[p].y + T_cum[p] * normal_p.y;
                     normal_cum[p].z     = normal_cum[p].z + T_cum[p] * normal_p.z;
-                }
-                if constexpr(ReturnMoments)
-                {
-#    pragma unroll
-                    for(uint32_t k = 0; k < DEPTH_MOMENT_COUNT; ++k)
-                    {
-                        moments[k][p] += T_cum[p]
-                            * fwd_depth_moment_state[(static_cast<int64_t>(slot) * DEPTH_MOMENT_COUNT + k)
-                                                     * pixels_per_tile + pix_rank_in_tile];
-                    }
                 }
                 T_cum[p] = T_cum[p] * walk_prod;
                 if constexpr(ForBackward)
@@ -1122,15 +1080,6 @@ __global__ void
                 {
                     cumulative_slot.setFeature(k, pix_cum[p][k]);
                 }
-                if constexpr(ReturnMoments)
-                {
-#    pragma unroll
-                    for(uint32_t k = 0; k < DEPTH_MOMENT_COUNT; ++k)
-                    {
-                        fwd_depth_moment_state[(static_cast<int64_t>(slot) * DEPTH_MOMENT_COUNT + k)
-                                              * pixels_per_tile + pix_rank_in_tile] = moments[k][p];
-                    }
-                }
                 if constexpr(ReturnNormals)
                 {
                     cumulative_slot.setNormal(normal_cum[p]);
@@ -1166,14 +1115,6 @@ __global__ void
         }
         const int32_t pix_id  = pcs[p].pix_id;
         render_alphas[pix_id] = 1.0f - T_cum[p];
-        if constexpr(ReturnMoments)
-        {
-#    pragma unroll
-            for(uint32_t k = 0; k < DEPTH_MOMENT_COUNT; ++k)
-            {
-                depth_moments[static_cast<int64_t>(pix_id) * DEPTH_MOMENT_COUNT + k] = moments[k][p];
-            }
-        }
 #    pragma unroll
         for(uint32_t k = 0; k < CDIM; ++k)
         {
@@ -1212,7 +1153,6 @@ template<
     uint32_t TILE_SIZE,
     uint32_t CTA_SIZE,
     bool ReturnNormals,
-    bool ReturnMoments,
     bool UseHitDistance,
     typename scalar_t
 >
@@ -1258,9 +1198,7 @@ __global__ void
         scalar_t *__restrict__ render_alphas,
         scalar_t *__restrict__ render_normals,
         int32_t *__restrict__ last_ids,
-        int32_t *__restrict__ sample_counts,
-        float *__restrict__ fwd_depth_moment_state,
-        float *__restrict__ depth_moments
+        int32_t *__restrict__ sample_counts
     )
 {
     constexpr uint32_t PIXELS_PER_THREAD = TILE_SIZE * TILE_SIZE / CTA_SIZE;
@@ -1306,10 +1244,6 @@ __global__ void
     tile_offsets             += image_index * tiles_per_image;
     render_colors            += image_index * image_area * CDIM;
     render_alphas            += image_index * image_area;
-    if constexpr(ReturnMoments)
-    {
-        depth_moments += static_cast<int64_t>(image_index) * image_area * DEPTH_MOMENT_COUNT;
-    }
     if constexpr(ReturnNormals)
     {
         render_normals += image_index * image_area * 3;
@@ -1402,7 +1336,6 @@ __global__ void
                                   ? static_cast<int32_t>(n_isects)
                                   : tile_offsets[tile_id + 1];
     float T_cum[PIXELS_PER_THREAD];
-    float moments[DEPTH_MOMENT_COUNT][PIXELS_PER_THREAD] = {};
     float pix_cum[PIXELS_PER_THREAD][CDIM] = {};
     vec3 normal_cum[PIXELS_PER_THREAD]     = {};
     int32_t last_idx_global[PIXELS_PER_THREAD];
@@ -1437,15 +1370,6 @@ __global__ void
             for(uint32_t k = 0; k < CDIM; ++k)
             {
                 pix_cum[p][k] = slot_view.feature(k);
-            }
-            if constexpr(ReturnMoments)
-            {
-#    pragma unroll
-                for(uint32_t k = 0; k < DEPTH_MOMENT_COUNT; ++k)
-                {
-                    moments[k][p] = fwd_depth_moment_state[
-                        (static_cast<int64_t>(slot) * DEPTH_MOMENT_COUNT + k) * pixels_per_tile + pix_rank_in_tile];
-                }
             }
             if constexpr(ReturnNormals)
             {
@@ -1489,7 +1413,6 @@ __global__ void
         TILE_SIZE,
         CTA_SIZE,
         ReturnNormals,
-        ReturnMoments,
         UseHitDistance,
         SaturationTPolicy::KeepPreSaturationT,
         scalar_t
@@ -1519,8 +1442,7 @@ __global__ void
       normal_cum,
       last_idx_global,
       n_acc_global,
-      local_done_mask,
-      moments);
+      local_done_mask);
 
 // -- Emit outputs and patch the backward-visible batch slot --------------
 #    pragma unroll
@@ -1533,14 +1455,6 @@ __global__ void
         const int32_t pix_id = pcs[p].pix_id;
 
         render_alphas[pix_id] = 1.0f - T_cum[p];
-        if constexpr(ReturnMoments)
-        {
-#    pragma unroll
-            for(uint32_t k = 0; k < DEPTH_MOMENT_COUNT; ++k)
-            {
-                depth_moments[static_cast<int64_t>(pix_id) * DEPTH_MOMENT_COUNT + k] = moments[k][p];
-            }
-        }
 #    pragma unroll
         for(uint32_t k = 0; k < CDIM; ++k)
         {
@@ -1574,15 +1488,6 @@ __global__ void
         for(uint32_t k = 0; k < CDIM; ++k)
         {
             slot_view.setFeature(k, pix_cum[p][k]);
-        }
-        if constexpr(ReturnMoments)
-        {
-#    pragma unroll
-            for(uint32_t k = 0; k < DEPTH_MOMENT_COUNT; ++k)
-            {
-                fwd_depth_moment_state[(static_cast<int64_t>(slot) * DEPTH_MOMENT_COUNT + k)
-                                      * pixels_per_tile + pix_rank_in_tile] = moments[k][p];
-            }
         }
         if constexpr(ReturnNormals)
         {
@@ -1641,9 +1546,7 @@ void launch_rasterize_to_pixels_from_world_3dgs_parallel_batch_fwd_kernel(
     at::Tensor partials_meta,               // [total_batches, pixels_per_tile, 2] uint16
     at::Tensor batch_replay_preamble,       // [num_tiles, pixels_per_tile, 2] int32
     at::Tensor compose_c_stop,              // [num_tiles, pixels_per_tile] uint16
-    at::Tensor priming_state,               // [..., C, image_height, image_width] int32
-    at::Tensor fwd_depth_moment_state,
-    at::optional<at::Tensor> depth_moments
+    at::Tensor priming_state                // [..., C, image_height, image_width] int32
 )
 {
     // Note: quats need to be normalized before passing in.
@@ -1706,21 +1609,17 @@ void launch_rasterize_to_pixels_from_world_3dgs_parallel_batch_fwd_kernel(
     );
 
     const bool return_normals   = normals.has_value();
-    const bool return_moments = depth_moments.has_value();
-    TORCH_CHECK(!return_moments || !fwd_only, "Depth moments require exact ParallelBatch replay");
     at::cuda::CUDAStream stream = at::cuda::getCurrentCUDAStream();
 
     // -- Dispatch the runtime options to the compiled specializations --------
     auto launch_kernel = [&]<typename ChannelsT,
                              typename TileSizeT,
                              typename ReturnNormalsT,
-                             typename ReturnMomentsT,
                              typename UseHitDistanceT,
                              typename FwdOnlyT>()
     {
         constexpr uint32_t CDIM       = ChannelsT::value;
         constexpr bool ReturnNormals  = static_cast<bool>(ReturnNormalsT::value);
-        constexpr bool ReturnMoments  = static_cast<bool>(ReturnMomentsT::value);
         constexpr bool UseHitDistance = static_cast<bool>(UseHitDistanceT::value);
         constexpr int64_t StateDim
             = FWD_BATCH_STATE_PIX_OFFSET + CDIM + (ReturnNormals ? FWD_BATCH_STATE_NORMAL_EXTRA : 0);
@@ -1819,7 +1718,6 @@ void launch_rasterize_to_pixels_from_world_3dgs_parallel_batch_fwd_kernel(
                 TILE_SIZE,
                 CTA_SIZE,
                 ReturnNormals,
-                ReturnMoments,
                 UseHitDistance,
                 ForBackward,
                 float
@@ -1841,7 +1739,6 @@ void launch_rasterize_to_pixels_from_world_3dgs_parallel_batch_fwd_kernel(
                     TILE_SIZE,
                     CTA_SIZE,
                     ReturnNormals,
-                    ReturnMoments,
                     UseHitDistance,
                     float
                 >,
@@ -1870,7 +1767,6 @@ void launch_rasterize_to_pixels_from_world_3dgs_parallel_batch_fwd_kernel(
                 TILE_SIZE,
                 CTA_SIZE,
                 ReturnNormals,
-                ReturnMoments,
                 UseHitDistance,
                 ForBackward,
                 float
@@ -1908,8 +1804,7 @@ void launch_rasterize_to_pixels_from_world_3dgs_parallel_batch_fwd_kernel(
                 priming_state.data_ptr<int32_t>(),
                 data_ptr_or_null<uint16_t>(ForBackward, compose_c_stop),
                 data_ptr_or_null<float>(total_batches > 0, fwd_batch_state),
-                data_ptr_as_or_null<ushort2, uint16_t>(total_batches > 0, partials_meta),
-                data_ptr_or_null<float>(return_moments && total_batches > 0, fwd_depth_moment_state)
+                data_ptr_as_or_null<ushort2, uint16_t>(total_batches > 0, partials_meta)
             );
         }
 
@@ -1927,7 +1822,6 @@ void launch_rasterize_to_pixels_from_world_3dgs_parallel_batch_fwd_kernel(
                 TILE_SIZE,
                 CTA_SIZE,
                 ReturnNormals,
-                ReturnMoments,
                 ForBackward,
                 SAFE_MASKED_OUTPUTS,
                 float
@@ -1962,9 +1856,7 @@ void launch_rasterize_to_pixels_from_world_3dgs_parallel_batch_fwd_kernel(
                 alphas.data_ptr<float>(),
                 data_ptr_or_null<float>(normals),
                 data_ptr_or_null<int32_t>(ForBackward, last_ids),
-                data_ptr_or_null<int32_t>(ForBackward, sample_counts),
-                data_ptr_or_null<float>(return_moments && total_batches > 0, fwd_depth_moment_state),
-                data_ptr_or_null<float>(depth_moments)
+                data_ptr_or_null<int32_t>(ForBackward, sample_counts)
             );
         };
         if(unsafe_masked_tile_outputs)
@@ -1989,7 +1881,6 @@ void launch_rasterize_to_pixels_from_world_3dgs_parallel_batch_fwd_kernel(
                     TILE_SIZE,
                     CTA_SIZE,
                     ReturnNormals,
-                    ReturnMoments,
                     UseHitDistance,
                     float
                 ><<<grid_batch_replay, threads, shmem_size, stream>>>(
@@ -2033,9 +1924,7 @@ void launch_rasterize_to_pixels_from_world_3dgs_parallel_batch_fwd_kernel(
                     alphas.data_ptr<float>(),
                     data_ptr_or_null<float>(normals),
                     data_ptr_or_null<int32_t>(ForBackward, last_ids),
-                    data_ptr_or_null<int32_t>(ForBackward, sample_counts),
-                    data_ptr_or_null<float>(return_moments && total_batches > 0, fwd_depth_moment_state),
-                    data_ptr_or_null<float>(depth_moments)
+                    data_ptr_or_null<int32_t>(ForBackward, sample_counts)
                 );
             }
         }
@@ -2044,7 +1933,6 @@ void launch_rasterize_to_pixels_from_world_3dgs_parallel_batch_fwd_kernel(
         SupportedChannels{channels},
         SupportedTileSizes{static_cast<int>(tile_size)},
         dispatch::IntParam<0, 1>{return_normals ? 1 : 0},
-        dispatch::IntParam<0, 1>{return_moments ? 1 : 0},
         dispatch::IntParam<0, 1>{use_hit_distance ? 1 : 0},
         dispatch::IntParam<0, 1>{fwd_only ? 1 : 0},
         std::move(launch_kernel)

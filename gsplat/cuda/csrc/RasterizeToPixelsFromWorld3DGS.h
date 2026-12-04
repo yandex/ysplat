@@ -131,9 +131,7 @@ void launch_rasterize_to_pixels_from_world_3dgs_parallel_batch_fwd_kernel(
     at::Tensor partials_meta,               // [total_batches, pixels_per_tile, 2] uint16
     at::Tensor batch_replay_preamble,       // [num_tiles, pixels_per_tile, 2] int32
     at::Tensor compose_c_stop,              // [num_tiles, pixels_per_tile] uint16
-    at::Tensor priming_state,               // [..., C, H, W] int32, temporary ParallelBatch fwd chain
-    at::Tensor fwd_depth_moment_state,
-    at::optional<at::Tensor> depth_moments
+    at::Tensor priming_state                // [..., C, H, W] int32, temporary ParallelBatch fwd chain
 );
 
 void launch_rasterize_to_pixels_from_world_3dgs_parallel_batch_bwd_kernel(

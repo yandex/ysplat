@@ -2695,10 +2695,7 @@ RasterizeToPixelsFromWorld3DGSFwdResult rasterize_to_pixels_from_world_3dgs_fwd(
     at::Tensor priming_state;
     const int32_t pixels_per_tile   = tile_size * tile_size;
     const bool return_normals       = normals.has_value();
-    const bool parallel_moments = return_depth_dispersion
-                                  && renderer_config == RendererConfig::PARALLEL_BATCH
-                                  && !velocities.has_value();
-    const bool needs_exact_metadata = !fwd_only || parallel_moments;
+    const bool needs_exact_metadata = !fwd_only;
     const bool needs_last_ids       = needs_exact_metadata || return_last_ids;
     at::Tensor last_ids;
     if(needs_last_ids)
@@ -2707,9 +2704,11 @@ RasterizeToPixelsFromWorld3DGSFwdResult rasterize_to_pixels_from_world_3dgs_fwd(
         last_ids_shape.append({C, image_height, image_width});
         last_ids = at::empty(last_ids_shape, opt.dtype(at::kInt));
     }
-    // Moving Gaussians still require the serial forward traversal.
+    // The parallel forward does not produce depth moments. Route moment
+    // requests through the serial implementation; backward remains the shared
+    // batch-parallel implementation.
     const RendererConfig effective_renderer_config
-        = return_depth_dispersion && velocities.has_value() ? RendererConfig::MIXED_BATCH : renderer_config;
+        = return_depth_dispersion ? RendererConfig::MIXED_BATCH : renderer_config;
     TORCH_CHECK_VALUE(
         !velocities.has_value() || effective_renderer_config == RendererConfig::MIXED_BATCH,
         "velocities are only supported by the MixedBatch renderer"
@@ -2882,7 +2881,7 @@ RasterizeToPixelsFromWorld3DGSFwdResult rasterize_to_pixels_from_world_3dgs_fwd(
             batch_offsets,
             bid_to_slot,
             total_batches,
-            fwd_only && !return_depth_dispersion,
+            fwd_only,
             renders,
             alphas,
             last_ids,
@@ -2892,9 +2891,7 @@ RasterizeToPixelsFromWorld3DGSFwdResult rasterize_to_pixels_from_world_3dgs_fwd(
             partials_meta,
             batch_replay_preamble,
             compose_c_stop,
-            priming_state,
-            fwd_depth_moment_state,
-            as_optional_tensor(depth_moments)
+            priming_state
         );
     }
 
