@@ -2410,7 +2410,8 @@ RasterizeToPixelsFromWorld3DGSFwdResult rasterize_to_pixels_from_world_3dgs_fwd(
     const bool unsafe_masked_tile_outputs,
     const bool return_depth_dispersion,
     const at::optional<at::Tensor> velocities, // [..., N, 3]
-    const at::optional<at::Tensor> rays_time   // [..., C, H, W]
+    const at::optional<at::Tensor> rays_time,  // [..., C, H, W]
+    const bool return_median_range
 )
 {
 #if !GSPLAT_BUILD_3DGUT
@@ -2669,6 +2670,17 @@ RasterizeToPixelsFromWorld3DGSFwdResult rasterize_to_pixels_from_world_3dgs_fwd(
         );
     }
 
+    TORCH_CHECK(
+        !return_median_range
+            || (camera_model == CameraModelType::LIDAR && use_hit_distance
+                && renderer_config == RendererConfig::MIXED_BATCH),
+        "return_median_range requires LiDAR hit-distance rendering with MixedBatch"
+    );
+    TORCH_CHECK(
+        !return_median_range || !at::GradMode::is_enabled(),
+        "return_median_range is inference-only"
+    );
+
     // --- Allocate public forward outputs ----------------------------------
     auto opt = means.options();
     at::DimVector batch_dims(means.sizes().slice(0, means.dim() - 2));
@@ -2683,6 +2695,11 @@ RasterizeToPixelsFromWorld3DGSFwdResult rasterize_to_pixels_from_world_3dgs_fwd(
     at::DimVector alphas_shape(batch_dims);
     alphas_shape.append({C, image_height, image_width, 1});
     at::Tensor alphas = at::empty(alphas_shape, opt);
+    at::Tensor median_range;
+    if(return_median_range)
+    {
+        median_range = at::zeros(alphas_shape, opt.dtype(at::kFloat));
+    }
 
     at::Tensor depth_moments;
     if(return_depth_dispersion)
@@ -2802,7 +2819,8 @@ RasterizeToPixelsFromWorld3DGSFwdResult rasterize_to_pixels_from_world_3dgs_fwd(
             normals,
             fwd_batch_state,
             fwd_depth_moment_state,
-            as_optional_tensor(depth_moments)
+            as_optional_tensor(depth_moments),
+            as_optional_tensor(median_range)
         );
     }
     else
@@ -2906,6 +2924,7 @@ RasterizeToPixelsFromWorld3DGSFwdResult rasterize_to_pixels_from_world_3dgs_fwd(
         .compose_c_stop   = compose_c_stop,
         .priming_state    = priming_state,
         .depth_moments = depth_moments,
+        .median_range = median_range,
     };
 #endif // !GSPLAT_BUILD_3DGUT
 }
@@ -3554,12 +3573,13 @@ namespace
 } // namespace
 #endif // GSPLAT_BUILD_3DGUT
 
-// Single dispatcher entry for rasterize_to_pixels_from_world_3dgs, registered
+// Dispatcher entry points for rasterize_to_pixels_from_world_3dgs, registered
 // for both the CUDA and AutogradCUDA keys. needs_custom_autograd() mirrors
 // apply()'s grad-attachment criterion: under no-grad / inference (or when no
 // tensor input requires grad) it runs the forward directly; otherwise it
 // routes through the C++ custom autograd Function. Bound in ext.cpp.
-RasterizeToPixelsFromWorld3DGSResult rasterize_to_pixels_from_world_3dgs(
+template<bool ReturnMedianRange>
+RasterizeToPixelsFromWorld3DGSOpResult<ReturnMedianRange> rasterize_to_pixels_from_world_3dgs(
     // Gaussian parameters
     const at::Tensor &means,                     // [..., N, 3]
     const at::Tensor &quats,                     // [..., N, 4]
@@ -3606,6 +3626,10 @@ RasterizeToPixelsFromWorld3DGSResult rasterize_to_pixels_from_world_3dgs(
     TORCH_CHECK(false, "rasterize_to_pixels_from_world_3dgs requires GSPLAT_BUILD_3DGUT=1");
     return {};
 #else
+    TORCH_CHECK(
+        !ReturnMedianRange || !at::GradMode::is_enabled(),
+        "return_median_range is inference-only"
+    );
     const bool use_custom_autograd = needs_custom_autograd(
         means,
         quats,
@@ -3670,19 +3694,21 @@ RasterizeToPixelsFromWorld3DGSResult rasterize_to_pixels_from_world_3dgs(
             unsafe_masked_tile_outputs,
             return_depth_dispersion,
             velocities,
-            rays_time
+            rays_time,
+            ReturnMedianRange
         );
-        return {
+        return {{
             .renders       = fwd.renders,
             .alphas        = fwd.alphas,
             .last_ids      = return_last_ids ? at::optional<at::Tensor>(fwd.last_ids) : c10::nullopt,
             .sample_counts = optional_outputs.sample_counts,
             .normals       = optional_outputs.normals,
             .depth_moments = as_optional_tensor(fwd.depth_moments),
-        };
+            .median_range  = as_optional_tensor(fwd.median_range),
+        }};
     }
 
-    return RasterizeToPixelsFromWorld3DGSAutograd::call(
+    return {RasterizeToPixelsFromWorld3DGSAutograd::call(
         means,
         quats,
         scales,
@@ -3717,7 +3743,7 @@ RasterizeToPixelsFromWorld3DGSResult rasterize_to_pixels_from_world_3dgs(
         return_depth_dispersion,
         velocities,
         rays_time
-    );
+    )};
 #endif // !GSPLAT_BUILD_3DGUT
 }
 
@@ -3743,7 +3769,8 @@ void register_rasterization_cuda_impl(torch::Library &m)
     m.impl("rasterize_to_indices_2dgs", to_torch_op<&rasterize_to_indices_2dgs>);
 #endif
 
-    m.impl("rasterize_to_pixels_from_world_3dgs", to_torch_op<&rasterize_to_pixels_from_world_3dgs>);
+    m.impl("rasterize_to_pixels_from_world_3dgs", to_torch_op<&rasterize_to_pixels_from_world_3dgs<false>>);
+    m.impl("rasterize_to_pixels_from_world_3dgs.median_range", to_torch_op<&rasterize_to_pixels_from_world_3dgs<true>>);
 }
 
 void register_rasterization_privateuseone_impl(torch::Library &m)
@@ -3756,6 +3783,7 @@ void register_rasterization_privateuseone_impl(torch::Library &m)
 
 void register_rasterization_autograd_cuda_impl(torch::Library &m)
 {
-    m.impl("rasterize_to_pixels_from_world_3dgs", to_torch_op<&rasterize_to_pixels_from_world_3dgs>);
+    m.impl("rasterize_to_pixels_from_world_3dgs", to_torch_op<&rasterize_to_pixels_from_world_3dgs<false>>);
+    m.impl("rasterize_to_pixels_from_world_3dgs.median_range", to_torch_op<&rasterize_to_pixels_from_world_3dgs<true>>);
 }
 } // namespace gsplat

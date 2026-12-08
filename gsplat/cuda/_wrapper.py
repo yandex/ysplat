@@ -45,7 +45,7 @@ CameraModel = Literal["pinhole", "ortho", "fisheye", "ftheta", "spherical", "lid
 _AUTOGRAD_REGISTRATIONS_DONE = False
 
 
-def _make_lazy_cuda_func(name: str) -> Callable:
+def _make_lazy_cuda_func(name: str, overload: Optional[str] = None) -> Callable:
     def call_cuda(*args, **kwargs):
         # The following import statement is required to ensure that C++ module
         # gsplat/csrc.so is loaded (and JIT-compiled if necessary). Upon module
@@ -57,7 +57,8 @@ def _make_lazy_cuda_func(name: str) -> Callable:
 
         if _C is not None:
             _ensure_autograd_registrations()
-        return getattr(torch.ops.gsplat, name)(*args, **kwargs)
+        op = getattr(torch.ops.gsplat, name)
+        return (op if overload is None else getattr(op, overload))(*args, **kwargs)
 
     return call_cuda
 
@@ -2399,6 +2400,7 @@ def rasterize_to_pixels_eval3d_extra(
     return_last_ids: bool = True,
     unsafe_masked_tile_outputs: bool = False,
     return_depth_dispersion: bool = False,
+    return_median_range: bool = False,
 ) -> Tuple:
     """Rasterizes Gaussians to pixels, returning extra information for debugging.
 
@@ -2463,7 +2465,11 @@ def rasterize_to_pixels_eval3d_extra(
         sample_counts,
         render_normals,
         depth_moments,
-    ) = _make_lazy_cuda_func("rasterize_to_pixels_from_world_3dgs")(
+        *median_outputs,
+    ) = _make_lazy_cuda_func(
+        "rasterize_to_pixels_from_world_3dgs",
+        "median_range" if return_median_range else None,
+    )(
         means.contiguous(),
         quats.contiguous(),
         scales.contiguous(),
@@ -2502,6 +2508,8 @@ def rasterize_to_pixels_eval3d_extra(
     outputs = (render_colors, render_alphas, last_ids, sample_counts, render_normals)
     if return_depth_dispersion:
         outputs += (depth_moments,)
+    if return_median_range:
+        outputs += (median_outputs[0],)
     return outputs
 
 

@@ -696,7 +696,8 @@ __device__ __forceinline__ void process_fetch_round_blend(
     float *__restrict__ depth_first_moment,
     float *__restrict__ depth_second_moment,
     float *__restrict__ log_depth_first_moment,
-    float *__restrict__ log_depth_second_moment
+    float *__restrict__ log_depth_second_moment,
+    float *__restrict__ median_distance
 )
 {
     constexpr bool store_post_saturation_t   = SaturationPolicy == SaturationTPolicy::StorePostSaturationT;
@@ -773,6 +774,10 @@ __device__ __forceinline__ void process_fetch_round_blend(
             const float vis    = alpha * T[p];
             const float *c_ptr = colors + isect_id * CDIM;
 
+            if(median_distance != nullptr && T[p] > 0.5f && next_T <= 0.5f)
+            {
+                median_distance[p] = hit_distance;
+            }
             if(depth_first_moment != nullptr)
             {
                 // Keep CUDA output linear. PyTorch closes the moments into
@@ -879,7 +884,8 @@ __device__ __forceinline__ bool process_logical_batch_gaussians(
     float *__restrict__ depth_first_moment,
     float *__restrict__ depth_second_moment,
     float *__restrict__ log_depth_first_moment,
-    float *__restrict__ log_depth_second_moment
+    float *__restrict__ log_depth_second_moment,
+    float *__restrict__ median_distance
 )
 {
     static_assert(LOGICAL_BATCH_T % FETCH_SIZE_T == 0, "LOGICAL_BATCH_T must be a multiple of FETCH_SIZE_T");
@@ -964,7 +970,8 @@ __device__ __forceinline__ bool process_logical_batch_gaussians(
           depth_first_moment,
           depth_second_moment,
           log_depth_first_moment,
-          log_depth_second_moment);
+          log_depth_second_moment,
+          median_distance);
 
         // CTA-wide early stop: if every pixel in the CTA has crossed
         // the transmittance threshold (`done_mask == ALL_DONE` on every
