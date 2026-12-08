@@ -389,7 +389,8 @@ class TestQuaternionOperations(unittest.TestCase):
         identity = (
             torch.eye(3, device=device).unsqueeze(0).expand(NUM_QUATERNIONS, 3, 3)
         )
-        product = torch.bmm(matrices.transpose(-2, -1), matrices)
+        column_products = matrices.unsqueeze(-1) * matrices.unsqueeze(-2)
+        product = column_products.sum(dim=-3)
         self.assertTrue(torch.allclose(product, identity, atol=ATOL))
 
         # Check determinant = 1
