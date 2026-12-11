@@ -19,6 +19,7 @@
 #include <torch/extension.h>
 
 #include <cmath>
+#include <string>
 
 #include "Cameras.h"
 #include "ExternalDistortion.h"
@@ -1142,8 +1143,8 @@ TORCH_LIBRARY(gsplat, m)
 #endif
 
 #if GSPLAT_BUILD_3DGS || GSPLAT_BUILD_3DGUT
-    m.def(
-        "rasterization_3dgs(Tensor means, Tensor? covars, Tensor? quats, Tensor? scales, Tensor opacities, Tensor? "
+    const std::string rasterization_3dgs_schema =
+        "(Tensor means, Tensor? covars, Tensor? quats, Tensor? scales, Tensor opacities, Tensor? "
         "colors, Tensor viewmats, Tensor Ks, int image_width, int image_height, int tile_size, float eps2d, float "
         "near_plane, float far_plane, float radius_clip, Tensor? backgrounds, bool packed, bool sparse_grad, bool "
         "absgrad, bool calc_compensations, bool rasterize_mode_is_classic, int camera_model, bool segmented, int "
@@ -1156,9 +1157,11 @@ TORCH_LIBRARY(gsplat, m)
         "__torch__.torch.classes.gsplat.BivariateWindshieldModelParameters? external_distortion_params, bool "
         "global_z_order, bool return_depth_dispersion, bool use_hit_distance, bool return_normals, int renderer_config, "
         "str? process_group_name, int world_size, Tensor? velocities=None, Tensor? rays_time=None, bool "
-        "lidar_phase_modeling=False) -> (Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, "
-        "Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, int, int)"
-    );
+        "lidar_phase_modeling=False) -> (Tensor, Tensor, Tensor, Tensor, Tensor, "
+        "Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, Tensor, int, "
+        "int";
+    m.def(("rasterization_3dgs" + rasterization_3dgs_schema + ")").c_str());
+    m.def(("rasterization_3dgs.median_range" + rasterization_3dgs_schema + ", Tensor)").c_str());
 #endif
 
 #if GSPLAT_BUILD_2DGS
@@ -1239,8 +1242,8 @@ TORCH_LIBRARY(gsplat, m)
         "__torch__.torch.classes.gsplat.BivariateWindshieldModelParameters? external_distortion_params, Tensor? "
         "velocities=None, bool lidar_phase_modeling=False) -> (Tensor, Tensor, Tensor, Tensor, Tensor?)"
     );
-    m.def(
-        "rasterize_to_pixels_from_world_3dgs(Tensor means, Tensor quats, Tensor scales, Tensor colors, Tensor "
+    const std::string rasterize_from_world_schema =
+        "(Tensor means, Tensor quats, Tensor scales, Tensor colors, Tensor "
         "opacities, Tensor? backgrounds, Tensor? masks, int image_width, int image_height, int tile_size, Tensor "
         "viewmats0, Tensor? viewmats1, Tensor Ks, int camera_model, "
         "__torch__.torch.classes.gsplat.UnscentedTransformParameters ut_params, int rs_type, Tensor? rays, Tensor? "
@@ -1251,8 +1254,10 @@ TORCH_LIBRARY(gsplat, m)
         "tile_offsets, Tensor flatten_ids, bool return_sample_counts, bool use_hit_distance, bool return_normals, int "
         "renderer_config, bool return_last_ids, bool unsafe_masked_tile_outputs=False, bool "
         "return_depth_dispersion=False, Tensor? velocities=None, Tensor? rays_time=None, bool "
-        "exact_parallel_batch_cutoff=False) -> (Tensor, Tensor, Tensor?, Tensor?, Tensor?, Tensor?)"
-    );
+        "exact_parallel_batch_cutoff=False) "
+        "-> (Tensor, Tensor, Tensor?, Tensor?, Tensor?, Tensor?";
+    m.def(("rasterize_to_pixels_from_world_3dgs" + rasterize_from_world_schema + ")").c_str());
+    m.def(("rasterize_to_pixels_from_world_3dgs.median_range" + rasterize_from_world_schema + ", Tensor?)").c_str());
 
 #if GSPLAT_BUILD_3DGS
     m.def(

@@ -517,6 +517,7 @@ struct RasterizeToPixelsFromWorld3DGSFwdResult
     at::Tensor compose_c_stop;
     at::Tensor priming_state;
     at::Tensor depth_moments;
+    at::Tensor median_range;
 };
 
 // Internal C++ forward entry point. When `fwd_only` is false, the caller is
@@ -558,10 +559,11 @@ RasterizeToPixelsFromWorld3DGSFwdResult rasterize_to_pixels_from_world_3dgs_fwd(
     bool unsafe_masked_tile_outputs,
     bool return_depth_dispersion              = false,
     const at::optional<at::Tensor> velocities = c10::nullopt, // [..., N, 3]
-    const at::optional<at::Tensor> rays_time  = c10::nullopt  // [..., C, H, W]
+    const at::optional<at::Tensor> rays_time  = c10::nullopt, // [..., C, H, W]
+    bool return_median_range = false
 );
 
-// Public op result type. The single dispatcher entry below returns this and the
+// Public op result type. The dispatcher entry points below return this and the
 // pybind binding TU resolves its symbol through this header. last_ids is
 // optional because the caller can suppress it (return_last_ids=false).
 struct RasterizeToPixelsFromWorld3DGSResult
@@ -572,22 +574,38 @@ struct RasterizeToPixelsFromWorld3DGSResult
     at::optional<at::Tensor> sample_counts;
     at::optional<at::Tensor> normals;
     at::optional<at::Tensor> depth_moments;
+    at::optional<at::Tensor> median_range;
 };
 
-template<>
-struct TorchArgDef<RasterizeToPixelsFromWorld3DGSResult>
+template<bool ReturnMedianRange>
+struct RasterizeToPixelsFromWorld3DGSOpResult
 {
-    static auto to(const RasterizeToPixelsFromWorld3DGSResult &r)
+    RasterizeToPixelsFromWorld3DGSResult raster;
+};
+
+template<bool ReturnMedianRange>
+struct TorchArgDef<RasterizeToPixelsFromWorld3DGSOpResult<ReturnMedianRange>>
+{
+    using Result = RasterizeToPixelsFromWorld3DGSOpResult<ReturnMedianRange>;
+
+    static auto to(const Result &result)
     {
-        return to_torch_args(
-            r.renders, r.alphas, r.last_ids, r.sample_counts, r.normals, r.depth_moments
-        );
+        const auto &r = result.raster;
+        auto outputs = to_torch_args(r.renders, r.alphas, r.last_ids, r.sample_counts, r.normals, r.depth_moments);
+        if constexpr(ReturnMedianRange)
+        {
+            return std::tuple_cat(std::move(outputs), std::make_tuple(r.median_range));
+        }
+        else
+        {
+            return outputs;
+        }
     }
 
     template<class TT>
-    static RasterizeToPixelsFromWorld3DGSResult from(TT &&t)
+    static Result from(TT &&t)
     {
-        return {
+        RasterizeToPixelsFromWorld3DGSResult raster{
             .renders       = std::get<0>(std::forward<TT>(t)),
             .alphas        = std::get<1>(std::forward<TT>(t)),
             .last_ids      = std::get<2>(std::forward<TT>(t)),
@@ -595,6 +613,11 @@ struct TorchArgDef<RasterizeToPixelsFromWorld3DGSResult>
             .normals       = std::get<4>(std::forward<TT>(t)),
             .depth_moments = std::get<5>(std::forward<TT>(t)),
         };
+        if constexpr(ReturnMedianRange)
+        {
+            raster.median_range = std::get<6>(std::forward<TT>(t));
+        }
+        return {std::move(raster)};
     }
 };
 
@@ -603,7 +626,8 @@ struct TorchArgDef<RasterizeToPixelsFromWorld3DGSResult>
 // no tensor input requires grad (or under no-grad / inference); otherwise it
 // routes through the C++ custom autograd Function so backward is owned by the
 // extension. Defined in Rasterization.cpp; bound in ext.cpp.
-RasterizeToPixelsFromWorld3DGSResult rasterize_to_pixels_from_world_3dgs(
+template<bool ReturnMedianRange>
+RasterizeToPixelsFromWorld3DGSOpResult<ReturnMedianRange> rasterize_to_pixels_from_world_3dgs(
     const at::Tensor &means,                     // [..., N, 3]
     const at::Tensor &quats,                     // [..., N, 4]
     const at::Tensor &scales,                    // [..., N, 3]
