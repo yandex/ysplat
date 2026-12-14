@@ -478,7 +478,7 @@ __device__ __forceinline__ WorldRay compute_world_ray(
         {
             // Spherical MVP deliberately excludes external distortion.
             assert(!external_distortion_device_params.has_value());
-            using CameraModel = SphericalCameraModel<extdist::EmptyExternalDistortionModel>;
+            using CameraModel                           = SphericalCameraModel<extdist::EmptyExternalDistortionModel>;
             CameraModel::KernelParameters kernel_params = {
                 {{image_width, image_height}, rs_type, {}},
                 Ks,
@@ -777,11 +777,11 @@ __device__ __forceinline__ void process_fetch_round_blend(
             {
                 // Keep CUDA output linear. PyTorch closes the moments into
                 // normalized and unnormalized pairwise dispersions.
-                const float log_hit_distance = __logf(fmaxf(hit_distance, FLT_MIN));
-                depth_first_moment[p] += vis * hit_distance;
-                depth_second_moment[p] += vis * hit_distance * hit_distance;
-                log_depth_first_moment[p] += vis * log_hit_distance;
-                log_depth_second_moment[p] += vis * log_hit_distance * log_hit_distance;
+                const float log_hit_distance  = __logf(fmaxf(hit_distance, FLT_MIN));
+                depth_first_moment[p]        += vis * hit_distance;
+                depth_second_moment[p]       += vis * hit_distance * hit_distance;
+                log_depth_first_moment[p]    += vis * log_hit_distance;
+                log_depth_second_moment[p]   += vis * log_hit_distance * log_hit_distance;
             }
             if constexpr(UseHitDistance)
             {
@@ -1050,15 +1050,13 @@ __device__ __forceinline__ void persist_depth_moment_state(
 #pragma unroll
     for(uint32_t p = 0; p < PIXELS_PER_THREAD_T; ++p)
     {
-        const int64_t slot = batch_base_slot + static_cast<int64_t>(c);
+        const int64_t slot      = batch_base_slot + static_cast<int64_t>(c);
         const int64_t slot_base = slot * static_cast<int64_t>(DEPTH_MOMENT_COUNT) * ppt64;
-        const int64_t pix64 = static_cast<int64_t>(tid + p * CTA_SIZE_T);
-        fwd_depth_moment_state[slot_base + DEPTH_FIRST_MOMENT * ppt64 + pix64] = depth_first_moment[p];
-        fwd_depth_moment_state[slot_base + DEPTH_SECOND_MOMENT * ppt64 + pix64] = depth_second_moment[p];
-        fwd_depth_moment_state[slot_base + LOG_DEPTH_FIRST_MOMENT * ppt64 + pix64]
-            = log_depth_first_moment[p];
-        fwd_depth_moment_state[slot_base + LOG_DEPTH_SECOND_MOMENT * ppt64 + pix64]
-            = log_depth_second_moment[p];
+        const int64_t pix64     = static_cast<int64_t>(tid + p * CTA_SIZE_T);
+        fwd_depth_moment_state[slot_base + DEPTH_FIRST_MOMENT * ppt64 + pix64]      = depth_first_moment[p];
+        fwd_depth_moment_state[slot_base + DEPTH_SECOND_MOMENT * ppt64 + pix64]     = depth_second_moment[p];
+        fwd_depth_moment_state[slot_base + LOG_DEPTH_FIRST_MOMENT * ppt64 + pix64]  = log_depth_first_moment[p];
+        fwd_depth_moment_state[slot_base + LOG_DEPTH_SECOND_MOMENT * ppt64 + pix64] = log_depth_second_moment[p];
     }
 }
 } // namespace gsplat

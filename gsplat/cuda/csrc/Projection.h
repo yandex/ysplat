@@ -540,14 +540,14 @@ void launch_projection_2dgs_packed_bwd_kernel(
 
 void launch_projection_ut_3dgs_fused_kernel(
     // inputs
-    const at::Tensor means,                   // [N, 3]
-    const at::Tensor quats,                   // [N, 4]
+    const at::Tensor means,                    // [N, 3]
+    const at::Tensor quats,                    // [N, 4]
     const at::Tensor scales,                   // [N, 3]
     const at::optional<at::Tensor> opacities,  // [N] optional
     const at::optional<at::Tensor> velocities, // [N, 3] optional
     const at::Tensor viewmats0,                // [C, 4, 4]
-    const at::optional<at::Tensor> viewmats1, // [C, 4, 4] optional for rolling shutter
-    const at::Tensor Ks,                      // [C, 3, 3]
+    const at::optional<at::Tensor> viewmats1,  // [C, 4, 4] optional for rolling shutter
+    const at::Tensor Ks,                       // [C, 3, 3]
     const uint32_t image_width,
     const uint32_t image_height,
     const float eps2d,

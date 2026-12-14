@@ -200,8 +200,8 @@ __device__ void project_lidar_phases(
 
     LidarPhaseEntry primary = project_phase(LidarPhase::CENTER);
     LidarPhaseEntry secondary;
-    const bool center_clean = primary.valid && !primary.unresolved && primary.azimuth_extent <= half_circle_pix;
-    const bool moving       = velocity.x != 0.f || velocity.y != 0.f || velocity.z != 0.f;
+    const bool center_clean        = primary.valid && !primary.unresolved && primary.azimuth_extent <= half_circle_pix;
+    const bool moving              = velocity.x != 0.f || velocity.y != 0.f || velocity.z != 0.f;
     const float seam_band_pix      = seam_band * angle_to_pixel + tile_width_pix;
     const float min_separation_pix = tile_width_pix + kSeamMarginPix;
     bool split                     = primary.valid;
@@ -212,7 +212,7 @@ __device__ void project_lidar_phases(
         float drift              = atan2f(end_c.y, end_c.x) - atan2f(start_c.y, start_c.x);
         drift                    = fabsf(drift - 2.f * PI * rintf(drift / (2.f * PI))) * angle_to_pixel + 2.f;
         split                    = primary.mean.x - primary.radius_x - drift < seam_band_pix
-                || primary.mean.x + primary.radius_x + drift > full_circle_pix;
+                                || primary.mean.x + primary.radius_x + drift > full_circle_pix;
     }
     bool merged       = false;
     float merged_time = 0.f;
@@ -279,7 +279,10 @@ __device__ void project_lidar_phases(
         }
     }
 
-    auto depth_in_range = [&](const float depth) { return depth >= near_plane && depth <= far_plane; };
+    auto depth_in_range = [&](const float depth)
+    {
+        return depth >= near_plane && depth <= far_plane;
+    };
 
     const float primary_depth = observed_depth(primary.center_time);
     if(merged)
@@ -352,7 +355,7 @@ __global__ void
 
     if constexpr(PhaseModeling)
     {
-        idx = (bid * C + cid) * 2 * N + gid;
+        idx                      = (bid * C + cid) * 2 * N + gid;
         radii[(idx + N) * 2]     = 0;
         radii[(idx + N) * 2 + 1] = 0;
     }
@@ -362,8 +365,8 @@ __global__ void
     const glm::fvec3 scale = glm::make_vec3(scales + bid * N * 3 + gid * 3);
     const glm::fvec3 velocity
         = velocities == nullptr ? glm::fvec3{0.f} : glm::make_vec3(velocities + bid * N * 3 + gid * 3);
-    const bool moving      = velocity.x != 0.f || velocity.y != 0.f || velocity.z != 0.f;
-    glm::fquat quat        = glm::fquat{
+    const bool moving = velocity.x != 0.f || velocity.y != 0.f || velocity.z != 0.f;
+    glm::fquat quat   = glm::fquat{
         quats[bid * N * 4 + gid * 4 + 0],
         quats[bid * N * 4 + gid * 4 + 1],
         quats[bid * N * 4 + gid * 4 + 2],
@@ -575,8 +578,8 @@ __global__ void
 
 void launch_projection_ut_3dgs_fused_kernel(
     // inputs
-    const at::Tensor means,                   // [..., N, 3]
-    const at::Tensor quats,                   // [..., N, 4]
+    const at::Tensor means,                    // [..., N, 3]
+    const at::Tensor quats,                    // [..., N, 4]
     const at::Tensor scales,                   // [..., N, 3]
     const at::optional<at::Tensor> opacities,  // [..., N] optional
     const at::optional<at::Tensor> velocities, // [..., N, 3] optional
@@ -737,11 +740,10 @@ void launch_projection_ut_3dgs_fused_kernel(
         const at::Tensor &row_offsets = lidar.row_azimuth_offsets_rad.to(at::kFloat);
         const at::Tensor row_start    = row_offsets.add(lidar.column_azimuths_rad[0]);
         const float fov_start         = gsplat::checked_deref(lidar.fov_horiz_rad, "fov_horiz_rad").start;
-        at::Tensor seam_lag           = lidar.spinning_direction == SpinningDirection::CLOCKWISE
-                                          ? row_start.neg().add(fov_start)
-                                          : row_start.sub(fov_start);
-        seam_lag                      = seam_lag.sub(seam_lag.div(2.f * PI).round().mul(2.f * PI));
-        lidar_seam_params             = row_offsets.new_empty({2});
+        at::Tensor seam_lag = lidar.spinning_direction == SpinningDirection::CLOCKWISE ? row_start.neg().add(fov_start)
+                                                                                       : row_start.sub(fov_start);
+        seam_lag            = seam_lag.sub(seam_lag.div(2.f * PI).round().mul(2.f * PI));
+        lidar_seam_params   = row_offsets.new_empty({2});
         lidar_seam_params[0].copy_(row_offsets.max().sub(row_offsets.min()));
         lidar_seam_params[1].copy_(seam_lag.max().clamp_min(0.f));
     }

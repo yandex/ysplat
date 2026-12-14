@@ -579,9 +579,7 @@ struct TorchArgDef<RasterizeToPixelsFromWorld3DGSResult>
 {
     static auto to(const RasterizeToPixelsFromWorld3DGSResult &r)
     {
-        return to_torch_args(
-            r.renders, r.alphas, r.last_ids, r.sample_counts, r.normals, r.depth_moments
-        );
+        return to_torch_args(r.renders, r.alphas, r.last_ids, r.sample_counts, r.normals, r.depth_moments);
     }
 
     template<class TT>

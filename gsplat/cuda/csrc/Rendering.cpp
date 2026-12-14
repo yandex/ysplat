@@ -253,10 +253,7 @@ namespace
             "Antialiased rasterization is only supported for classic 3DGS"
         );
         TORCH_CHECK(global_z_order || with_ut, "global_z_order can be false only if with_ut=True");
-        TORCH_CHECK(
-            !return_depth_dispersion || with_eval3d,
-            "return_depth_dispersion=True requires with_eval3d=True"
-        );
+        TORCH_CHECK(!return_depth_dispersion || with_eval3d, "return_depth_dispersion=True requires with_eval3d=True");
         TORCH_CHECK(
             !is_spherical_camera || (with_ut && with_eval3d),
             "spherical camera model requires with_ut=True and with_eval3d=True"
@@ -1436,7 +1433,10 @@ Rasterization3DGSResult rasterization_3dgs(
     {
         constexpr int64_t max_phase_slots = int64_t{std::numeric_limits<int32_t>::max()} + 1;
         const bool int32_ids              = isects.flatten_ids.scalar_type() == at::kInt;
-        if(int32_ids && isects.flatten_ids.is_contiguous() && N > 0 && N <= max_phase_slots / 2
+        if(int32_ids
+           && isects.flatten_ids.is_contiguous()
+           && N > 0
+           && N <= max_phase_slots / 2
            && I <= max_phase_slots / (2 * N))
         {
             launch_remap_lidar_phase_flatten_ids(isects.flatten_ids, static_cast<uint32_t>(N));
@@ -1452,7 +1452,7 @@ Rasterization3DGSResult rasterization_3dgs(
             const at::Tensor gaussian_index   = at::remainder(at::remainder(flatten_ids_long, 2 * N), N);
             isects.flatten_ids                = (image_index * N + gaussian_index).to(at::kInt);
         }
-        const int64_t slot_dim            = isects.tiles_per_gauss.dim() - 1;
+        const int64_t slot_dim = isects.tiles_per_gauss.dim() - 1;
         isects.tiles_per_gauss
             = isects.tiles_per_gauss.narrow(slot_dim, 0, N) + isects.tiles_per_gauss.narrow(slot_dim, N, N);
     }
@@ -1467,14 +1467,15 @@ Rasterization3DGSResult rasterization_3dgs(
     // concatenate the chunks.
     std::vector<at::Tensor> render_color_chunks;
     at::Tensor render_alphas;
-    at::Tensor render_normals = at::empty({0}, means.options());
+    at::Tensor render_normals       = at::empty({0}, means.options());
     at::Tensor render_depth_moments = at::empty({0}, means.options().dtype(at::kFloat));
     at::Tensor absgrad_holder;
-    at::Tensor raster_isect_offsets = isect_offsets.contiguous();
-    at::Tensor raster_flatten_ids   = isects.flatten_ids.contiguous();
-    const int64_t channels          = projected_features.size(-1);
-    const bool exact_parallel_batch_cutoff
-        = append_depth && !return_depth_dispersion && renderer_config == static_cast<int64_t>(RendererConfig::PARALLEL_BATCH);
+    at::Tensor raster_isect_offsets        = isect_offsets.contiguous();
+    at::Tensor raster_flatten_ids          = isects.flatten_ids.contiguous();
+    const int64_t channels                 = projected_features.size(-1);
+    const bool exact_parallel_batch_cutoff = append_depth
+                                          && !return_depth_dispersion
+                                          && renderer_config == static_cast<int64_t>(RendererConfig::PARALLEL_BATCH);
     for(int64_t start = 0; start < channels; start += channel_chunk)
     {
         const int64_t end         = std::min(start + channel_chunk, channels);

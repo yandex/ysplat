@@ -330,10 +330,10 @@ __global__ void rasterize_gradient_bwd_kernel(
     // the c_stop slot as the terminal reference after batch-replay overwrites
     // it with post-saturation state; batch CTAs with batch_id > c_stop skip
     // the pixel because it never reached those gaussians.
-    const scalar_t *__restrict__ fwd_batch_state, // [total_batches, state_dim, pixels_per_tile]
+    const scalar_t *__restrict__ fwd_batch_state,        // [total_batches, state_dim, pixels_per_tile]
     const scalar_t *__restrict__ fwd_depth_moment_state, // [total_batches, 4, pixels_per_tile] optional
-    const int32_t *__restrict__ batch_offsets,    // [num_tiles + 1]
-    const uint16_t *__restrict__ compose_c_stop   // [num_tiles, pixels_per_tile] or null
+    const int32_t *__restrict__ batch_offsets,           // [num_tiles + 1]
+    const uint16_t *__restrict__ compose_c_stop          // [num_tiles, pixels_per_tile] or null
 )
 {
     // ---- Preamble: CSR batch decode, pixel map, ray gen, fwd-state load ----
@@ -373,7 +373,7 @@ __global__ void rasterize_gradient_bwd_kernel(
     }
     if constexpr(ReturnDepthMoments)
     {
-        depth_moments += image_index * image_area * DEPTH_MOMENT_COUNT;
+        depth_moments   += image_index * image_area * DEPTH_MOMENT_COUNT;
         v_depth_moments += image_index * image_area * DEPTH_MOMENT_COUNT;
     }
     if(backgrounds != nullptr)
@@ -593,15 +593,14 @@ __global__ void rasterize_gradient_bwd_kernel(
     {
         if(pixel_valid)
         {
-            const int64_t ppt64 = static_cast<int64_t>(pixels_per_tile);
-            const int64_t state_base
-                = static_cast<int64_t>(bid) * DEPTH_MOMENT_COUNT * ppt64 + thread_rank;
+            const int64_t ppt64      = static_cast<int64_t>(pixels_per_tile);
+            const int64_t state_base = static_cast<int64_t>(bid) * DEPTH_MOMENT_COUNT * ppt64 + thread_rank;
 #    pragma unroll
             for(uint32_t k = 0; k < DEPTH_MOMENT_COUNT; ++k)
             {
-                const float final_value = depth_moments[pix_id * DEPTH_MOMENT_COUNT + k];
-                const float boundary_value = fwd_depth_moment_state[state_base + k * ppt64];
-                depth_moment_accum_dot += (final_value - boundary_value) * v_depth_m[k];
+                const float final_value     = depth_moments[pix_id * DEPTH_MOMENT_COUNT + k];
+                const float boundary_value  = fwd_depth_moment_state[state_base + k * ppt64];
+                depth_moment_accum_dot     += (final_value - boundary_value) * v_depth_m[k];
             }
         }
     }
@@ -860,10 +859,10 @@ __global__ void rasterize_gradient_bwd_kernel(
                 }
 
                 float depth_moment_sample_dot = 0.f;
-                float log_hit_distance = 0.f;
+                float log_hit_distance        = 0.f;
                 if constexpr(ReturnDepthMoments)
                 {
-                    log_hit_distance = __logf(fmaxf(hit_distance, FLT_MIN));
+                    log_hit_distance                              = __logf(fmaxf(hit_distance, FLT_MIN));
                     const float moment_values[DEPTH_MOMENT_COUNT] = {
                         hit_distance,
                         hit_distance * hit_distance,
@@ -908,14 +907,12 @@ __global__ void rasterize_gradient_bwd_kernel(
                     if constexpr(ReturnDepthMoments)
                     {
                         float moment_depth_derivative
-                            = v_depth_m[DEPTH_FIRST_MOMENT]
-                              + 2.0f * hit_distance * v_depth_m[DEPTH_SECOND_MOMENT];
+                            = v_depth_m[DEPTH_FIRST_MOMENT] + 2.0f * hit_distance * v_depth_m[DEPTH_SECOND_MOMENT];
                         if(hit_distance > FLT_MIN)
                         {
-                            moment_depth_derivative
-                                += (v_depth_m[LOG_DEPTH_FIRST_MOMENT]
-                                    + 2.0f * log_hit_distance * v_depth_m[LOG_DEPTH_SECOND_MOMENT])
-                                   / hit_distance;
+                            moment_depth_derivative += (v_depth_m[LOG_DEPTH_FIRST_MOMENT]
+                                                        + 2.0f * log_hit_distance * v_depth_m[LOG_DEPTH_SECOND_MOMENT])
+                                                     / hit_distance;
                         }
                         v_depth += fac * moment_depth_derivative;
                     }
@@ -1118,18 +1115,18 @@ void launch_rasterize_to_pixels_from_world_3dgs_parallel_batch_bwd_kernel(
     // batch boundary. The bwd kernel reads it directly and
     // derives the per-batch starting accumulators in its preamble — no
     // separate state-scan or prefix-scan pass needed.
-    const at::Tensor fwd_batch_state, // [total_batches, state_dim, pixels_per_tile] fp32
+    const at::Tensor fwd_batch_state,        // [total_batches, state_dim, pixels_per_tile] fp32
     const at::Tensor fwd_depth_moment_state, // [total_batches, 4, pixels_per_tile] fp32
     // ParallelBatch-only saturation handoff. MixedBatch passes an undefined
     // tensor and uses the terminal fwd_batch_state slot as before.
     const at::Tensor compose_c_stop, // [num_tiles, pixels_per_tile] uint16
     // outputs
-    at::Tensor v_means,             // [..., N, 3]
-    at::Tensor v_quats,             // [..., N, 4]
-    at::Tensor v_scales,            // [..., N, 3]
-    at::Tensor v_colors,            // [..., C, N, channels] or [nnz, channels]
-    at::Tensor v_opacities,         // [..., C, N] or [nnz]
-    at::optional<at::Tensor> v_rays, // [..., C, image_height, image_width, 6]
+    at::Tensor v_means,                   // [..., N, 3]
+    at::Tensor v_quats,                   // [..., N, 4]
+    at::Tensor v_scales,                  // [..., N, 3]
+    at::Tensor v_colors,                  // [..., C, N, channels] or [nnz, channels]
+    at::Tensor v_opacities,               // [..., C, N] or [nnz]
+    at::optional<at::Tensor> v_rays,      // [..., C, image_height, image_width, 6]
     at::optional<at::Tensor> v_velocities // [..., N, 3]
 )
 {
@@ -1212,26 +1209,23 @@ void launch_rasterize_to_pixels_from_world_3dgs_parallel_batch_bwd_kernel(
     TORCH_CHECK(batches_per_tile.numel() == static_cast<int64_t>(num_tiles), "batches_per_tile has wrong size");
     TORCH_CHECK(batch_offsets.numel() == static_cast<int64_t>(num_tiles) + 1, "batch_offsets has wrong size");
 
-    const bool return_normals = v_render_normals.has_value();
+    const bool return_normals       = v_render_normals.has_value();
     const bool return_depth_moments = v_depth_moments.has_value();
-    auto launch_kernel        = [&]<typename ChannelsT,
-                                    typename ReturnNormalsT,
-                                    typename UseHitDistanceT,
-                                    typename ReturnDepthMomentsT>()
+    auto launch_kernel
+        = [&]<typename ChannelsT, typename ReturnNormalsT, typename UseHitDistanceT, typename ReturnDepthMomentsT>()
     {
-        constexpr uint32_t CDIM       = ChannelsT::value;
-        constexpr bool ReturnNormals  = static_cast<bool>(ReturnNormalsT::value);
-        constexpr bool UseHitDistance = static_cast<bool>(UseHitDistanceT::value);
+        constexpr uint32_t CDIM           = ChannelsT::value;
+        constexpr bool ReturnNormals      = static_cast<bool>(ReturnNormalsT::value);
+        constexpr bool UseHitDistance     = static_cast<bool>(UseHitDistanceT::value);
         constexpr bool ReturnDepthMoments = static_cast<bool>(ReturnDepthMomentsT::value);
-        int64_t shmem_size
-            = tile_size
-            * tile_size
-            * (sizeof(int32_t)
-               + sizeof(vec4)
-               + sizeof(vec3)
-               + sizeof(vec4)
-               + sizeof(float) * cdim_smem_stride<CDIM>()
-               + (velocities.has_value() ? sizeof(vec3) : 0));
+        int64_t shmem_size                = tile_size
+                                          * tile_size
+                                          * (sizeof(int32_t)
+                                             + sizeof(vec4)
+                                             + sizeof(vec3)
+                                             + sizeof(vec4)
+                                             + sizeof(float) * cdim_smem_stride<CDIM>()
+                                             + (velocities.has_value() ? sizeof(vec3) : 0));
 
         // Shape parity check for the fwd-persisted state. fwd allocates with
         // shape `[total_batches, state_dim, pixels_per_tile]` and fills every

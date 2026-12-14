@@ -103,7 +103,7 @@ __global__ void
         float *__restrict__ render_normals,        // [B, C, image_height, image_width, 3] optional
         int32_t *__restrict__ last_ids,            // [B, C, image_height, image_width] optional
         int32_t *__restrict__ sample_counts,       // [B, C, image_height, image_width] optional
-        float *__restrict__ depth_moments,     // [B, C, image_height, image_width, 4] optional
+        float *__restrict__ depth_moments,         // [B, C, image_height, image_width, 4] optional
         // Optional CSR batch-state persistence (for MixedBatch bwd reuse). See
         // RasterizeCSR.cuh.
         // Storage layout: [total_batches][state_dim][pixels_per_tile] fp32.
@@ -287,8 +287,8 @@ __global__ void
     auto rs_params
         = RollingShutterParameters(viewmats0 + iid * 16, viewmats1 == nullptr ? nullptr : viewmats1 + iid * 16);
 
-    vec3 ray_o[PIXELS_PER_THREAD] = {};
-    vec3 ray_d[PIXELS_PER_THREAD] = {};
+    vec3 ray_o[PIXELS_PER_THREAD]  = {};
+    vec3 ray_d[PIXELS_PER_THREAD]  = {};
     float ray_t[PIXELS_PER_THREAD] = {};
 #    pragma unroll
     for(uint32_t p = 0; p < PIXELS_PER_THREAD; ++p)
@@ -409,9 +409,9 @@ __global__ void
         T[p]                       = 1.0f;
         transmittance_threshold[p] = TRANSMITTANCE_THRESHOLD;
     }
-    int32_t n_accumulated[PIXELS_PER_THREAD] = {0};
-    float pix_out[PIXELS_PER_THREAD][CDIM]   = {0.f};
-    vec3 normal_out[PIXELS_PER_THREAD]       = {};
+    int32_t n_accumulated[PIXELS_PER_THREAD]         = {0};
+    float pix_out[PIXELS_PER_THREAD][CDIM]           = {0.f};
+    vec3 normal_out[PIXELS_PER_THREAD]               = {};
     float depth_first_moment[PIXELS_PER_THREAD]      = {};
     float depth_second_moment[PIXELS_PER_THREAD]     = {};
     float log_depth_first_moment[PIXELS_PER_THREAD]  = {};
@@ -595,10 +595,10 @@ __global__ void
             }
             if(depth_moments != nullptr)
             {
-                const uint32_t offset = pc[p].pix_id * DEPTH_MOMENT_COUNT;
-                depth_moments[offset + DEPTH_FIRST_MOMENT] = depth_first_moment[p];
-                depth_moments[offset + DEPTH_SECOND_MOMENT] = depth_second_moment[p];
-                depth_moments[offset + LOG_DEPTH_FIRST_MOMENT] = log_depth_first_moment[p];
+                const uint32_t offset                           = pc[p].pix_id * DEPTH_MOMENT_COUNT;
+                depth_moments[offset + DEPTH_FIRST_MOMENT]      = depth_first_moment[p];
+                depth_moments[offset + DEPTH_SECOND_MOMENT]     = depth_second_moment[p];
+                depth_moments[offset + LOG_DEPTH_FIRST_MOMENT]  = log_depth_first_moment[p];
                 depth_moments[offset + LOG_DEPTH_SECOND_MOMENT] = log_depth_second_moment[p];
             }
         }
@@ -743,17 +743,16 @@ void launch_rasterize_to_pixels_from_world_3dgs_serial_batch_fwd_impl(
         constexpr bool UseHitDistance      = static_cast<bool>(UseHitDistanceT::value);
         constexpr bool SAFE_MASKED_OUTPUTS = SafeMaskedOutputsT::value != 0;
 
-        const dim3 threads = {CTA_SIZE, 1, 1};
-        const dim3 grid    = {I, grid_h, grid_w};
+        const dim3 threads       = {CTA_SIZE, 1, 1};
+        const dim3 grid          = {I, grid_h, grid_w};
         // Shared memory: id_batch + xyz_opacity_batch + iscl_rot_batch + scale_batch + normal_batch
-        const int64_t shmem_size
-            = CTA_SIZE
-            * (sizeof(int32_t)
-               + sizeof(vec4)
-               + sizeof(mat3)
-               + sizeof(vec3)
-               + sizeof(vec3)
-               + (velocities.has_value() ? sizeof(vec3) : 0));
+        const int64_t shmem_size = CTA_SIZE
+                                 * (sizeof(int32_t)
+                                    + sizeof(vec4)
+                                    + sizeof(mat3)
+                                    + sizeof(vec3)
+                                    + sizeof(vec3)
+                                    + (velocities.has_value() ? sizeof(vec3) : 0));
 
         if(cudaFuncSetAttribute(
                rasterize_to_pixels_from_world_3dgs_serial_batch_fwd_kernel<

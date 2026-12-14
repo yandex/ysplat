@@ -179,8 +179,7 @@ public:
         {
             return {
                 {0.f, 0.f},
-                false,
-                0.f
+                false, 0.f
             };
         }
 
@@ -227,9 +226,9 @@ public:
         const QuaternionSlerper<true> &slerper
     ) const -> PhasePointReturn
     {
-        const auto &rs       = rolling_shutter_parameters;
+        const auto &rs        = rolling_shutter_parameters;
         PhasePointReturn proj = {};
-        float projected_time = 0.f;
+        float projected_time  = 0.f;
         if(phase == LidarPhase::CENTER)
         {
             const glm::fvec3 t_mid = 0.5f * rs.t_start + 0.5f * rs.t_end;
