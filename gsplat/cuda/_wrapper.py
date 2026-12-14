@@ -45,7 +45,7 @@ CameraModel = Literal["pinhole", "ortho", "fisheye", "ftheta", "spherical", "lid
 _AUTOGRAD_REGISTRATIONS_DONE = False
 
 
-def _make_lazy_cuda_func(name: str, overload: Optional[str] = None) -> Callable:
+def _make_lazy_cuda_func(name: str) -> Callable:
     def call_cuda(*args, **kwargs):
         # The following import statement is required to ensure that C++ module
         # gsplat/csrc.so is loaded (and JIT-compiled if necessary). Upon module
@@ -57,8 +57,7 @@ def _make_lazy_cuda_func(name: str, overload: Optional[str] = None) -> Callable:
 
         if _C is not None:
             _ensure_autograd_registrations()
-        op = getattr(torch.ops.gsplat, name)
-        return (op if overload is None else getattr(op, overload))(*args, **kwargs)
+        return getattr(torch.ops.gsplat, name)(*args, **kwargs)
 
     return call_cuda
 
@@ -2465,11 +2464,8 @@ def rasterize_to_pixels_eval3d_extra(
         sample_counts,
         render_normals,
         depth_moments,
-        *median_outputs,
-    ) = _make_lazy_cuda_func(
-        "rasterize_to_pixels_from_world_3dgs",
-        "median_range" if return_median_range else None,
-    )(
+        median_range,
+    ) = _make_lazy_cuda_func("rasterize_to_pixels_from_world_3dgs")(
         means.contiguous(),
         quats.contiguous(),
         scales.contiguous(),
@@ -2503,13 +2499,14 @@ def rasterize_to_pixels_eval3d_extra(
         return_last_ids,
         unsafe_masked_tile_outputs,
         return_depth_dispersion,
+        return_median_range=return_median_range,
     )
 
     outputs = (render_colors, render_alphas, last_ids, sample_counts, render_normals)
     if return_depth_dispersion:
         outputs += (depth_moments,)
     if return_median_range:
-        outputs += (median_outputs[0],)
+        outputs += (median_range,)
     return outputs
 
 

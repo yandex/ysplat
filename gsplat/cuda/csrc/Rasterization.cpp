@@ -2409,9 +2409,9 @@ RasterizeToPixelsFromWorld3DGSFwdResult rasterize_to_pixels_from_world_3dgs_fwd(
     const at::optional<at::Tensor> normals,       // [..., C, image_height, image_width, 3] optional output tensor
     const bool unsafe_masked_tile_outputs,
     const bool return_depth_dispersion,
+    const bool return_median_range,
     const at::optional<at::Tensor> velocities, // [..., N, 3]
-    const at::optional<at::Tensor> rays_time,  // [..., C, H, W]
-    const bool return_median_range
+    const at::optional<at::Tensor> rays_time   // [..., C, H, W]
 )
 {
 #if !GSPLAT_BUILD_3DGUT
@@ -2672,14 +2672,12 @@ RasterizeToPixelsFromWorld3DGSFwdResult rasterize_to_pixels_from_world_3dgs_fwd(
 
     TORCH_CHECK(
         !return_median_range
-            || (camera_model == CameraModelType::LIDAR && use_hit_distance
+            || (camera_model == CameraModelType::LIDAR
+                && use_hit_distance
                 && renderer_config == RendererConfig::MIXED_BATCH),
         "return_median_range requires LiDAR hit-distance rendering with MixedBatch"
     );
-    TORCH_CHECK(
-        !return_median_range || !at::GradMode::is_enabled(),
-        "return_median_range is inference-only"
-    );
+    TORCH_CHECK(!return_median_range || !at::GradMode::is_enabled(), "return_median_range is inference-only");
 
     // --- Allocate public forward outputs ----------------------------------
     auto opt = means.options();
@@ -3376,6 +3374,7 @@ namespace
                 optional_outputs.normals,
                 unsafe_masked_tile_outputs,
                 return_depth_dispersion,
+                false,
                 velocities,
                 rays_time
             );
@@ -3567,19 +3566,19 @@ namespace
                 .depth_moments = return_depth_dispersion
                     ? at::optional<at::Tensor>(outputs[FwdOutput::DEPTH_MOMENTS])
                     : c10::nullopt,
+                .median_range = c10::nullopt,
             };
         }
     };
 } // namespace
 #endif // GSPLAT_BUILD_3DGUT
 
-// Dispatcher entry points for rasterize_to_pixels_from_world_3dgs, registered
+// Single dispatcher entry for rasterize_to_pixels_from_world_3dgs, registered
 // for both the CUDA and AutogradCUDA keys. needs_custom_autograd() mirrors
 // apply()'s grad-attachment criterion: under no-grad / inference (or when no
 // tensor input requires grad) it runs the forward directly; otherwise it
 // routes through the C++ custom autograd Function. Bound in ext.cpp.
-template<bool ReturnMedianRange>
-RasterizeToPixelsFromWorld3DGSOpResult<ReturnMedianRange> rasterize_to_pixels_from_world_3dgs(
+RasterizeToPixelsFromWorld3DGSResult rasterize_to_pixels_from_world_3dgs(
     // Gaussian parameters
     const at::Tensor &means,                     // [..., N, 3]
     const at::Tensor &quats,                     // [..., N, 4]
@@ -3619,17 +3618,15 @@ RasterizeToPixelsFromWorld3DGSOpResult<ReturnMedianRange> rasterize_to_pixels_fr
     bool return_depth_dispersion,
     const at::optional<at::Tensor> &velocities, // [..., N, 3]
     const at::optional<at::Tensor> &rays_time,  // [..., C, H, W]
-    bool exact_parallel_batch_cutoff
+    bool exact_parallel_batch_cutoff,
+    bool return_median_range
 )
 {
 #if !GSPLAT_BUILD_3DGUT
     TORCH_CHECK(false, "rasterize_to_pixels_from_world_3dgs requires GSPLAT_BUILD_3DGUT=1");
     return {};
 #else
-    TORCH_CHECK(
-        !ReturnMedianRange || !at::GradMode::is_enabled(),
-        "return_median_range is inference-only"
-    );
+    TORCH_CHECK(!return_median_range || !at::GradMode::is_enabled(), "return_median_range is inference-only");
     const bool use_custom_autograd = needs_custom_autograd(
         means,
         quats,
@@ -3693,11 +3690,11 @@ RasterizeToPixelsFromWorld3DGSOpResult<ReturnMedianRange> rasterize_to_pixels_fr
             optional_outputs.normals,
             unsafe_masked_tile_outputs,
             return_depth_dispersion,
+            return_median_range,
             velocities,
-            rays_time,
-            ReturnMedianRange
+            rays_time
         );
-        return {{
+        return {
             .renders       = fwd.renders,
             .alphas        = fwd.alphas,
             .last_ids      = return_last_ids ? at::optional<at::Tensor>(fwd.last_ids) : c10::nullopt,
@@ -3705,10 +3702,10 @@ RasterizeToPixelsFromWorld3DGSOpResult<ReturnMedianRange> rasterize_to_pixels_fr
             .normals       = optional_outputs.normals,
             .depth_moments = as_optional_tensor(fwd.depth_moments),
             .median_range  = as_optional_tensor(fwd.median_range),
-        }};
+        };
     }
 
-    return {RasterizeToPixelsFromWorld3DGSAutograd::call(
+    return RasterizeToPixelsFromWorld3DGSAutograd::call(
         means,
         quats,
         scales,
@@ -3743,7 +3740,7 @@ RasterizeToPixelsFromWorld3DGSOpResult<ReturnMedianRange> rasterize_to_pixels_fr
         return_depth_dispersion,
         velocities,
         rays_time
-    )};
+    );
 #endif // !GSPLAT_BUILD_3DGUT
 }
 
@@ -3769,8 +3766,7 @@ void register_rasterization_cuda_impl(torch::Library &m)
     m.impl("rasterize_to_indices_2dgs", to_torch_op<&rasterize_to_indices_2dgs>);
 #endif
 
-    m.impl("rasterize_to_pixels_from_world_3dgs", to_torch_op<&rasterize_to_pixels_from_world_3dgs<false>>);
-    m.impl("rasterize_to_pixels_from_world_3dgs.median_range", to_torch_op<&rasterize_to_pixels_from_world_3dgs<true>>);
+    m.impl("rasterize_to_pixels_from_world_3dgs", to_torch_op<&rasterize_to_pixels_from_world_3dgs>);
 }
 
 void register_rasterization_privateuseone_impl(torch::Library &m)
@@ -3783,7 +3779,6 @@ void register_rasterization_privateuseone_impl(torch::Library &m)
 
 void register_rasterization_autograd_cuda_impl(torch::Library &m)
 {
-    m.impl("rasterize_to_pixels_from_world_3dgs", to_torch_op<&rasterize_to_pixels_from_world_3dgs<false>>);
-    m.impl("rasterize_to_pixels_from_world_3dgs.median_range", to_torch_op<&rasterize_to_pixels_from_world_3dgs<true>>);
+    m.impl("rasterize_to_pixels_from_world_3dgs", to_torch_op<&rasterize_to_pixels_from_world_3dgs>);
 }
 } // namespace gsplat

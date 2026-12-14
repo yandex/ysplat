@@ -41,7 +41,6 @@ namespace gsplat
 {
 #if GSPLAT_BUILD_3DGS || GSPLAT_BUILD_3DGUT
 
-template<bool ReturnMedianRange>
 struct Rasterization3DGSResult
 {
     at::Tensor render_colors;
@@ -64,15 +63,15 @@ struct Rasterization3DGSResult
     at::Tensor isect_offsets;
     int64_t tile_width;
     int64_t tile_height;
-    at::Tensor median_range;
+    at::optional<at::Tensor> median_range;
 };
 
-template<bool ReturnMedianRange>
-struct TorchArgDef<Rasterization3DGSResult<ReturnMedianRange>>
+template<>
+struct TorchArgDef<Rasterization3DGSResult>
 {
-    static auto to(const Rasterization3DGSResult<ReturnMedianRange> &r)
+    static auto to(const Rasterization3DGSResult &r)
     {
-        auto outputs = to_torch_args(
+        return to_torch_args(
             r.render_colors,
             r.render_alphas,
             r.render_extra_signals,
@@ -92,16 +91,9 @@ struct TorchArgDef<Rasterization3DGSResult<ReturnMedianRange>>
             r.flatten_ids,
             r.isect_offsets,
             r.tile_width,
-            r.tile_height
+            r.tile_height,
+            r.median_range
         );
-        if constexpr(ReturnMedianRange)
-        {
-            return std::tuple_cat(std::move(outputs), std::make_tuple(r.median_range));
-        }
-        else
-        {
-            return outputs;
-        }
     }
 };
 
@@ -810,8 +802,7 @@ namespace
     }
 } // namespace
 
-template<bool ReturnMedianRange>
-Rasterization3DGSResult<ReturnMedianRange> rasterization_3dgs(
+Rasterization3DGSResult rasterization_3dgs(
     const at::Tensor &means,
     const at::optional<at::Tensor> &covars,
     const at::optional<at::Tensor> &quats,
@@ -863,20 +854,21 @@ Rasterization3DGSResult<ReturnMedianRange> rasterization_3dgs(
     int64_t world_size,
     const at::optional<at::Tensor> &velocities,
     const at::optional<at::Tensor> &rays_time,
-    bool lidar_phase_modeling
+    bool lidar_phase_modeling,
+    bool return_median_range
 )
 {
     DEVICE_GUARD(means);
     TORCH_CHECK(
-        !ReturnMedianRange
-            || (with_ut && with_eval3d && camera_model == CameraModelType::LIDAR && use_hit_distance
+        !return_median_range
+            || (with_ut
+                && with_eval3d
+                && camera_model == CameraModelType::LIDAR
+                && use_hit_distance
                 && renderer_config == static_cast<int64_t>(RendererConfig::MIXED_BATCH)),
         "return_median_range requires LiDAR UT/Eval3D hit-distance rendering with MixedBatch"
     );
-    TORCH_CHECK(
-        !ReturnMedianRange || !at::GradMode::is_enabled(),
-        "return_median_range is inference-only"
-    );
+    TORCH_CHECK(!return_median_range || !at::GradMode::is_enabled(), "return_median_range is inference-only");
 
     TORCH_CHECK(
         !velocities.has_value() || (with_ut && with_eval3d), "velocities require with_ut=True and with_eval3d=True"
@@ -1322,7 +1314,7 @@ Rasterization3DGSResult<ReturnMedianRange> rasterization_3dgs(
     // gaussian_id). The scatter below mutates the local tensors that
     // rasterization consumes, so capturing into `result` here keeps the metadata
     // pre-scatter. For the non-distributed path nothing below mutates these.
-    Rasterization3DGSResult<ReturnMedianRange> result;
+    Rasterization3DGSResult result;
     result.batch_ids    = batch_ids;
     result.camera_ids   = camera_ids;
     result.gaussian_ids = gaussian_ids;
@@ -1490,7 +1482,6 @@ Rasterization3DGSResult<ReturnMedianRange> rasterization_3dgs(
     at::Tensor render_alphas;
     at::Tensor render_normals = at::empty({0}, means.options());
     at::Tensor render_depth_moments = at::empty({0}, means.options().dtype(at::kFloat));
-    at::Tensor median_range;
     at::Tensor absgrad_holder;
     at::Tensor raster_isect_offsets = isect_offsets.contiguous();
     at::Tensor raster_flatten_ids   = isects.flatten_ids.contiguous();
@@ -1509,56 +1500,50 @@ Rasterization3DGSResult<ReturnMedianRange> rasterization_3dgs(
 
         if(with_eval3d)
         {
-            const auto rasterize = [&]<bool WithMedianRange>()
-            {
-                const char *op = WithMedianRange ? "gsplat::rasterize_to_pixels_from_world_3dgs.median_range"
-                                                 : "gsplat::rasterize_to_pixels_from_world_3dgs";
-                return call_torch_op<&rasterize_to_pixels_from_world_3dgs<WithMedianRange>>(
-                    op,
-                    means,
-                    quats.value(),
-                    scales.value(),
-                    features_chunk,
-                    kernel_opacities,
-                    backgrounds_chunk,
-                    at::optional<at::Tensor>(),
-                    image_width,
-                    image_height,
-                    tile_size,
-                    viewmats,
-                    viewmats_rs,
-                    Ks,
-                    static_cast<int64_t>(camera_model),
-                    ut_params,
-                    static_cast<int64_t>(rolling_shutter),
-                    raster_rays,
-                    radial_coeffs,
-                    tangential_coeffs,
-                    thin_prism_coeffs,
-                    ftheta_coeffs,
-                    lidar_coeffs,
-                    external_distortion_params,
-                    raster_isect_offsets,
-                    raster_flatten_ids,
-                    false, // return_sample_counts
-                    use_hit_distance,
-                    return_normals && start == 0,
-                    renderer_config,
-                    false, // return_last_ids
-                    false, // unsafe_masked_tile_outputs (safe default: masked tiles write defined outputs)
-                    return_depth_dispersion && start == 0,
-                    contiguous_velocities,
-                    raster_rays_time,
-                    exact_parallel_batch_cutoff
-                ).raster;
-            };
-            RasterizeToPixelsFromWorld3DGSResult raster = ReturnMedianRange && start == 0
-                ? rasterize.template operator()<true>()
-                : rasterize.template operator()<false>();
+            RasterizeToPixelsFromWorld3DGSResult raster = call_torch_op<&rasterize_to_pixels_from_world_3dgs>(
+                "gsplat::rasterize_to_pixels_from_world_3dgs",
+                means,
+                quats.value(),
+                scales.value(),
+                features_chunk,
+                kernel_opacities,
+                backgrounds_chunk,
+                at::optional<at::Tensor>(),
+                image_width,
+                image_height,
+                tile_size,
+                viewmats,
+                viewmats_rs,
+                Ks,
+                static_cast<int64_t>(camera_model),
+                ut_params,
+                static_cast<int64_t>(rolling_shutter),
+                raster_rays,
+                radial_coeffs,
+                tangential_coeffs,
+                thin_prism_coeffs,
+                ftheta_coeffs,
+                lidar_coeffs,
+                external_distortion_params,
+                raster_isect_offsets,
+                raster_flatten_ids,
+                false, // return_sample_counts
+                use_hit_distance,
+                return_normals && start == 0,
+                renderer_config,
+                false, // return_last_ids
+                false, // unsafe_masked_tile_outputs (safe default: masked tiles write defined outputs)
+                return_depth_dispersion && start == 0,
+                contiguous_velocities,
+                raster_rays_time,
+                exact_parallel_batch_cutoff,
+                return_median_range && start == 0
+            );
             render_color_chunks.push_back(raster.renders);
-            if(!render_alphas.defined())
+            if(start == 0)
             {
-                render_alphas = raster.alphas;
+                render_alphas       = raster.alphas;
+                result.median_range = raster.median_range;
             }
             if(return_normals && start == 0 && raster.normals.has_value())
             {
@@ -1567,10 +1552,6 @@ Rasterization3DGSResult<ReturnMedianRange> rasterization_3dgs(
             if(start == 0 && raster.depth_moments.has_value())
             {
                 render_depth_moments = raster.depth_moments.value();
-            }
-            if(start == 0 && raster.median_range.has_value())
-            {
-                median_range = raster.median_range.value();
             }
         }
 #    if GSPLAT_BUILD_3DGS
@@ -1645,7 +1626,6 @@ Rasterization3DGSResult<ReturnMedianRange> rasterization_3dgs(
     result.isect_offsets        = isect_offsets;
     result.tile_width           = tile_width;
     result.tile_height          = tile_height;
-    result.median_range         = median_range;
     return result;
 }
 
@@ -2131,8 +2111,7 @@ Rasterization2DGSResult rasterization_2dgs(
 void register_rendering_cuda_impl(torch::Library &m)
 {
 #if GSPLAT_BUILD_3DGS || GSPLAT_BUILD_3DGUT
-    m.impl("rasterization_3dgs", to_torch_op<&rasterization_3dgs<false>>);
-    m.impl("rasterization_3dgs.median_range", to_torch_op<&rasterization_3dgs<true>>);
+    m.impl("rasterization_3dgs", to_torch_op<&rasterization_3dgs>);
 #endif
 #if GSPLAT_BUILD_2DGS
     m.impl("rasterization_2dgs", to_torch_op<&rasterization_2dgs>);
@@ -2142,8 +2121,7 @@ void register_rendering_cuda_impl(torch::Library &m)
 void register_rendering_autograd_cuda_impl(torch::Library &m)
 {
 #if GSPLAT_BUILD_3DGS || GSPLAT_BUILD_3DGUT
-    m.impl("rasterization_3dgs", to_torch_op<&rasterization_3dgs<false>>);
-    m.impl("rasterization_3dgs.median_range", to_torch_op<&rasterization_3dgs<true>>);
+    m.impl("rasterization_3dgs", to_torch_op<&rasterization_3dgs>);
 #endif
 #if GSPLAT_BUILD_2DGS
     m.impl("rasterization_2dgs", to_torch_op<&rasterization_2dgs>);
@@ -2153,16 +2131,14 @@ void register_rendering_autograd_cuda_impl(torch::Library &m)
 void register_rendering_privateuseone_impl(torch::Library &m)
 {
 #if GSPLAT_BUILD_3DGS || GSPLAT_BUILD_3DGUT
-    m.impl("rasterization_3dgs", to_torch_op<&rasterization_3dgs<false>>);
-    m.impl("rasterization_3dgs.median_range", to_torch_op<&rasterization_3dgs<true>>);
+    m.impl("rasterization_3dgs", to_torch_op<&rasterization_3dgs>);
 #endif
 }
 
 void register_rendering_autograd_privateuseone_impl(torch::Library &m)
 {
 #if GSPLAT_BUILD_3DGS || GSPLAT_BUILD_3DGUT
-    m.impl("rasterization_3dgs", to_torch_op<&rasterization_3dgs<false>>);
-    m.impl("rasterization_3dgs.median_range", to_torch_op<&rasterization_3dgs<true>>);
+    m.impl("rasterization_3dgs", to_torch_op<&rasterization_3dgs>);
 #endif
 }
 } // namespace gsplat

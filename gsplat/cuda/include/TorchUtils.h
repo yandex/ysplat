@@ -805,14 +805,6 @@ auto to_torch_args(Args &&...args)
 
 namespace detail
 {
-    inline auto find_torch_schema(const char *qualified_name)
-    {
-        const std::string name(qualified_name);
-        const auto dot = name.find('.');
-        const char *overload = dot == std::string::npos ? "" : name.c_str() + dot + 1;
-        return c10::Dispatcher::singleton().findSchemaOrThrow(name.substr(0, dot).c_str(), overload);
-    }
-
     // Assemble the dispatcher's typed<> signature for an op whose torch result is
     // `Ret` and whose flat torch argument pack is `FlatTuple`: `Ret(as_param_t<F>...)`
     // -- the very signature `to_torch_op`'s kernel is registered with (the kernel is
@@ -874,7 +866,7 @@ auto call_torch_op(const char *qualified_name, Args &&...args)
     using DispatchSig = detail::typed_sig_t<torch_arg_t<ResultT>, detail::flat_torch_types_t<typename Traits::args>>;
 
     // FwdFn is unique per op, so the resolved handle is cached in a static.
-    static auto op = detail::find_torch_schema(qualified_name).typed<DispatchSig>();
+    static auto op = c10::Dispatcher::singleton().findSchemaOrThrow(qualified_name, "").typed<DispatchSig>();
 
     return detail::invoke_torch_op<ResultT>(op, std::forward<Args>(args)...);
 }
@@ -889,7 +881,7 @@ auto call_torch_op(const char *qualified_name, Args &&...args)
     using ResultT     = std::decay_t<typename Traits::return_type>;
     using DispatchSig = detail::typed_sig_t<torch_arg_t<ResultT>, detail::flat_torch_types_t<typename Traits::args>>;
 
-    auto op = detail::find_torch_schema(qualified_name).typed<DispatchSig>();
+    auto op = c10::Dispatcher::singleton().findSchemaOrThrow(qualified_name, "").typed<DispatchSig>();
 
     return detail::invoke_torch_op<ResultT>(op, std::forward<Args>(args)...);
 }

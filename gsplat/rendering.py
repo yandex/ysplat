@@ -683,10 +683,8 @@ def rasterization(
         isect_offsets,
         tile_width,
         tile_height,
-        *median_outputs,
-    ) = _make_lazy_cuda_func(
-        "rasterization_3dgs", "median_range" if return_median_range else None
-    )(
+        median_range,
+    ) = _make_lazy_cuda_func("rasterization_3dgs")(
         means.contiguous(),
         covars.contiguous() if covars is not None else None,
         quats.contiguous() if quats is not None else None,
@@ -739,6 +737,7 @@ def rasterization(
         velocities.contiguous() if velocities is not None else None,
         rays_time.contiguous() if rays_time is not None else None,
         lidar_phase_modeling,
+        return_median_range,
     )
 
     if absgrad and not with_eval3d:
@@ -775,7 +774,7 @@ def rasterization(
     }
 
     if return_median_range:
-        meta["median_range"] = median_outputs[0]
+        meta["median_range"] = median_range
     if extra_signals is not None:
         meta["render_extra_signals"] = render_extra_signals
     if return_normals:
