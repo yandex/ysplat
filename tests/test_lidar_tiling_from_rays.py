@@ -53,7 +53,9 @@ TILING_KW = dict(
 )
 
 
-def _make_params(device: str = DEVICE) -> RowOffsetStructuredSpinningLidarModelParameters:
+def _make_params(
+    device: str = DEVICE,
+) -> RowOffsetStructuredSpinningLidarModelParameters:
     # Descending elevations and CW-monotonic (decreasing) azimuths, partial FOV (< 2π).
     el = torch.linspace(0.20, -0.20, N_ROWS, dtype=torch.float32, device=device)
     az = torch.linspace(1.00, -1.00, N_COLS, dtype=torch.float32, device=device)
@@ -67,7 +69,9 @@ def _make_params(device: str = DEVICE) -> RowOffsetStructuredSpinningLidarModelP
     )
 
 
-def _make_params_full_circle(device: str = DEVICE) -> RowOffsetStructuredSpinningLidarModelParameters:
+def _make_params_full_circle(
+    device: str = DEVICE,
+) -> RowOffsetStructuredSpinningLidarModelParameters:
     # Near-2π column grid + row offsets that make the effective FOV wrap → span == 2π,
     # like a real spinning lidar (the mlrnd Hesai path).
     margin = 1e-3
@@ -91,7 +95,9 @@ def _make_params_full_circle(device: str = DEVICE) -> RowOffsetStructuredSpinnin
 
 def _ideal_element_angles(p) -> torch.Tensor:
     """[n_rows, n_columns, 2] idealized (azimuth, elevation) of each element."""
-    return p.elements_to_sensor_angles(p.create_elements()).reshape(p.n_rows, p.n_columns, 2)
+    return p.elements_to_sensor_angles(p.create_elements()).reshape(
+        p.n_rows, p.n_columns, 2
+    )
 
 
 def _nonseparable_element_angles(p) -> torch.Tensor:
@@ -111,7 +117,9 @@ def _nonseparable_element_angles(p) -> torch.Tensor:
     # Per-row azimuth skew (grows toward the top/bottom rings), several tile widths wide.
     row_skew = (rows / (p.n_rows - 1) - 0.5) * (0.12 * span_az)  # [n_rows]
     # Per-column elevation ripple (the galvo's within-ring elevation drift).
-    col_ripple = torch.sin(2 * torch.pi * cols / p.n_columns) * (0.08 * span_el)  # [n_columns]
+    col_ripple = torch.sin(2 * torch.pi * cols / p.n_columns) * (
+        0.08 * span_el
+    )  # [n_columns]
 
     base[..., 0] = base[..., 0] + row_skew[:, None]
     base[..., 1] = base[..., 1] + col_ripple[None, :]
@@ -177,9 +185,15 @@ def _reference_angles_to_columns_map(lidar, resolution_factor=4, dtype=torch.int
     elem_az = elements[..., 0]
     elem_el = elements[..., 1]
     raw_elevation = lidar.row_elevations_rad[elem_el]
-    raw_azimuth = lidar.column_azimuths_rad[elem_az] + lidar.row_azimuth_offsets_rad[elem_el]
-    raw_azimuth = torch.where(raw_azimuth > torch.pi, raw_azimuth - 2 * torch.pi, raw_azimuth)
-    raw_azimuth = torch.where(raw_azimuth <= -torch.pi, raw_azimuth + 2 * torch.pi, raw_azimuth)
+    raw_azimuth = (
+        lidar.column_azimuths_rad[elem_az] + lidar.row_azimuth_offsets_rad[elem_el]
+    )
+    raw_azimuth = torch.where(
+        raw_azimuth > torch.pi, raw_azimuth - 2 * torch.pi, raw_azimuth
+    )
+    raw_azimuth = torch.where(
+        raw_azimuth <= -torch.pi, raw_azimuth + 2 * torch.pi, raw_azimuth
+    )
     sensor_angles = torch.stack([raw_azimuth, raw_elevation], dim=-1).reshape(-1, 2)
     sensor_rays = sensor_angles_to_rays(lidar, sensor_angles)
 
@@ -298,7 +312,9 @@ def test_idealized_tiling_misplaces_real_rays_but_real_tiling_fixes_it():
     real_tiling = compute_tiling(p, element_angles=real, **TILING_KW)
 
     # Where the idealized tiling PLACED each element (by its idealized angle) ...
-    ideal_placement = _tile_of_each_element(ideal_tiling, p.n_rows, p.n_columns, real.device)
+    ideal_placement = _tile_of_each_element(
+        ideal_tiling, p.n_rows, p.n_columns, real.device
+    )
     # ... vs where each element's REAL ray angle maps in the SAME idealized grid.
     real_in_ideal_grid = _expected_tile(p, ideal_tiling, real)
 
@@ -308,7 +324,9 @@ def test_idealized_tiling_misplaces_real_rays_but_real_tiling_fixes_it():
     assert n_mismatch > 0, "perturbation too small to exercise the tiling mismatch"
 
     # The fix: with real-angle tiling every element sits in the tile its real angle maps to.
-    real_placement = _tile_of_each_element(real_tiling, p.n_rows, p.n_columns, real.device)
+    real_placement = _tile_of_each_element(
+        real_tiling, p.n_rows, p.n_columns, real.device
+    )
     real_expected = _expected_tile(p, real_tiling, real)
     assert torch.equal(real_placement, real_expected)
 
@@ -331,8 +349,12 @@ def test_feeding_idealized_angles_matches_the_idealized_tiling():
     assert via_angles.n_bins_azimuth == default.n_bins_azimuth
     assert torch.equal(via_angles.cdf_elevation, default.cdf_elevation)
 
-    default_place = _tile_of_each_element(default, p.n_rows, p.n_columns, ideal_angles.device)
-    via_place = _tile_of_each_element(via_angles, p.n_rows, p.n_columns, ideal_angles.device)
+    default_place = _tile_of_each_element(
+        default, p.n_rows, p.n_columns, ideal_angles.device
+    )
+    via_place = _tile_of_each_element(
+        via_angles, p.n_rows, p.n_columns, ideal_angles.device
+    )
 
     flat = torch.arange(p.n_rows * p.n_columns, device=ideal_angles.device)
     az_idx = flat % p.n_columns
@@ -390,7 +412,9 @@ def test_time_map_encodes_row_major_scan_times():
 
     # The column-linear spinning model (t = column/(n_columns-1), what the map
     # used to encode) is grossly wrong for a row-sequential scan.
-    t_column_model = (torch.arange(n, dtype=torch.float64) % p.n_columns) / (p.n_columns - 1)
+    t_column_model = (torch.arange(n, dtype=torch.float64) % p.n_columns) / (
+        p.n_columns - 1
+    )
     err_col = (t_column_model - t_rel).abs()
     assert float(err_col.mean()) >= 0.25
     assert float(err.mean()) <= 0.25 * float(err_col.mean())
