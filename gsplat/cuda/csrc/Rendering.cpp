@@ -63,6 +63,7 @@ struct Rasterization3DGSResult
     at::Tensor isect_offsets;
     int64_t tile_width;
     int64_t tile_height;
+    at::optional<at::Tensor> median_range;
 };
 
 template<>
@@ -90,7 +91,8 @@ struct TorchArgDef<Rasterization3DGSResult>
             r.flatten_ids,
             r.isect_offsets,
             r.tile_width,
-            r.tile_height
+            r.tile_height,
+            r.median_range
         );
     }
 };
@@ -849,10 +851,21 @@ Rasterization3DGSResult rasterization_3dgs(
     int64_t world_size,
     const at::optional<at::Tensor> &velocities,
     const at::optional<at::Tensor> &rays_time,
-    bool lidar_phase_modeling
+    bool lidar_phase_modeling,
+    bool return_median_range
 )
 {
     DEVICE_GUARD(means);
+    TORCH_CHECK(
+        !return_median_range
+            || (with_ut
+                && with_eval3d
+                && camera_model == CameraModelType::LIDAR
+                && use_hit_distance
+                && renderer_config == static_cast<int64_t>(RendererConfig::MIXED_BATCH)),
+        "return_median_range requires LiDAR UT/Eval3D hit-distance rendering with MixedBatch"
+    );
+    TORCH_CHECK(!return_median_range || !at::GradMode::is_enabled(), "return_median_range is inference-only");
 
     TORCH_CHECK(
         !velocities.has_value() || (with_ut && with_eval3d), "velocities require with_ut=True and with_eval3d=True"
@@ -1524,12 +1537,14 @@ Rasterization3DGSResult rasterization_3dgs(
                 return_depth_dispersion && start == 0,
                 contiguous_velocities,
                 raster_rays_time,
-                exact_parallel_batch_cutoff
+                exact_parallel_batch_cutoff,
+                return_median_range && start == 0
             );
             render_color_chunks.push_back(raster.renders);
-            if(!render_alphas.defined())
+            if(start == 0)
             {
-                render_alphas = raster.alphas;
+                render_alphas       = raster.alphas;
+                result.median_range = raster.median_range;
             }
             if(return_normals && start == 0 && raster.normals.has_value())
             {

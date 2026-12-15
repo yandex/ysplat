@@ -517,6 +517,7 @@ struct RasterizeToPixelsFromWorld3DGSFwdResult
     at::Tensor compose_c_stop;
     at::Tensor priming_state;
     at::Tensor depth_moments;
+    at::Tensor median_range;
 };
 
 // Internal C++ forward entry point. When `fwd_only` is false, the caller is
@@ -557,6 +558,7 @@ RasterizeToPixelsFromWorld3DGSFwdResult rasterize_to_pixels_from_world_3dgs_fwd(
     const at::optional<at::Tensor> normals,       // [..., C, image_height, image_width, 3] optional output tensor
     bool unsafe_masked_tile_outputs,
     bool return_depth_dispersion              = false,
+    bool return_median_range                  = false,
     const at::optional<at::Tensor> velocities = c10::nullopt, // [..., N, 3]
     const at::optional<at::Tensor> rays_time  = c10::nullopt  // [..., C, H, W]
 );
@@ -572,6 +574,7 @@ struct RasterizeToPixelsFromWorld3DGSResult
     at::optional<at::Tensor> sample_counts;
     at::optional<at::Tensor> normals;
     at::optional<at::Tensor> depth_moments;
+    at::optional<at::Tensor> median_range;
 };
 
 template<>
@@ -579,7 +582,9 @@ struct TorchArgDef<RasterizeToPixelsFromWorld3DGSResult>
 {
     static auto to(const RasterizeToPixelsFromWorld3DGSResult &r)
     {
-        return to_torch_args(r.renders, r.alphas, r.last_ids, r.sample_counts, r.normals, r.depth_moments);
+        return to_torch_args(
+            r.renders, r.alphas, r.last_ids, r.sample_counts, r.normals, r.depth_moments, r.median_range
+        );
     }
 
     template<class TT>
@@ -592,6 +597,7 @@ struct TorchArgDef<RasterizeToPixelsFromWorld3DGSResult>
             .sample_counts = std::get<3>(std::forward<TT>(t)),
             .normals       = std::get<4>(std::forward<TT>(t)),
             .depth_moments = std::get<5>(std::forward<TT>(t)),
+            .median_range  = std::get<6>(std::forward<TT>(t)),
         };
     }
 };
@@ -636,6 +642,7 @@ RasterizeToPixelsFromWorld3DGSResult rasterize_to_pixels_from_world_3dgs(
     bool return_depth_dispersion,
     const at::optional<at::Tensor> &velocities, // [..., N, 3]
     const at::optional<at::Tensor> &rays_time,  // [..., C, H, W]
-    bool exact_parallel_batch_cutoff = false
+    bool exact_parallel_batch_cutoff = false,
+    bool return_median_range         = false
 );
 } // namespace gsplat

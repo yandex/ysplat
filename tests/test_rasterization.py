@@ -242,6 +242,71 @@ def test_rasterization_3dgut_only_build_shape():
                 )
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="No CUDA device")
+@pytest.mark.skipif(not gsplat.has_3dgut(), reason="3DGUT support isn't built in")
+@pytest.mark.parametrize(
+    "opacities,median_range,expected_distance,expected_opacity",
+    [
+        pytest.param((0.5, 0.5), 2.0, 4.0, 0.75, id="first-hit"),
+        pytest.param((0.25, 0.5), 8.0, 5.6, 0.625, id="second-hit"),
+        pytest.param((0.2, 0.2), 0.0, 14.0 / 3, 0.36, id="below-threshold"),
+    ],
+)
+def test_rasterization_lidar_median_range(
+    opacities, median_range, expected_distance, expected_opacity
+):
+    lidar_params = gsplat.RowOffsetStructuredSpinningLidarModelParameters(
+        row_elevations_rad=torch.linspace(0.25, -0.25, 9, device=device),
+        column_azimuths_rad=torch.linspace(1.0, -1.0, 65, device=device),
+        row_azimuth_offsets_rad=torch.zeros(9, device=device),
+        spinning_direction=gsplat.SpinningDirection.CLOCKWISE,
+        spinning_frequency_hz=10.0,
+    )
+    lidar_coeffs = gsplat.RowOffsetStructuredSpinningLidarModelParametersExt(
+        lidar_params,
+        gsplat.compute_lidar_angles_to_columns_map(lidar_params).to(device),
+        gsplat.compute_lidar_tiling(
+            lidar_params,
+            n_bins_elevation=4,
+            max_pts_per_tile=64,
+            resolution_elevation=200,
+            densification_factor_azimuth=2,
+        ),
+    )
+    kwargs = dict(
+        means=torch.tensor([[2.0, 0.0, 0.0], [8.0, 0.0, 0.0]], device=device),
+        quats=torch.tensor([[1.0, 0.0, 0.0, 0.0]] * 2, device=device),
+        scales=torch.full((2, 3), 0.05, device=device),
+        opacities=torch.tensor(opacities, device=device),
+        colors=None,
+        viewmats=torch.eye(4, device=device).unsqueeze(0),
+        Ks=torch.eye(3, device=device).unsqueeze(0),
+        width=lidar_coeffs.n_columns,
+        height=lidar_coeffs.n_rows,
+        lidar_coeffs=lidar_coeffs,
+        packed=False,
+        camera_model="lidar",
+        with_ut=True,
+        with_eval3d=True,
+        global_z_order=False,
+        render_mode="Ed",
+    )
+    with torch.no_grad():
+        depth, opacity, meta = gsplat.rasterization(**kwargs, return_median_range=True)
+        baseline_depth, baseline_opacity, baseline_meta = gsplat.rasterization(**kwargs)
+
+    ray = (0, lidar_coeffs.n_rows // 2, lidar_coeffs.n_columns // 2, 0)
+    median = meta["median_range"]
+    assert median.shape == opacity.shape
+    assert median.dtype == torch.float32
+    assert "median_range" not in baseline_meta
+    torch.testing.assert_close(median[ray], median.new_tensor(median_range))
+    torch.testing.assert_close(depth[ray], depth.new_tensor(expected_distance))
+    torch.testing.assert_close(opacity[ray], opacity.new_tensor(expected_opacity))
+    torch.testing.assert_close(depth, baseline_depth)
+    torch.testing.assert_close(opacity, baseline_opacity)
+
+
 def _rasterization_param_id(value):
     if type(value) is RendererConfig_MixedBatch:
         return "mixed_batch"
