@@ -79,7 +79,8 @@ void launch_rasterize_to_pixels_from_world_3dgs_serial_batch_fwd_kernel(
     at::optional<at::Tensor> normals,       // [..., C, image_height, image_width, 3]
     at::Tensor fwd_batch_state, // [total_batches, state_dim, pixels_per_tile] fp32, persisted cumulative state for bwd reuse
     at::Tensor fwd_depth_moment_state, // [total_batches, 4, pixels_per_tile] fp32
-    at::optional<at::Tensor> depth_moments
+    at::optional<at::Tensor> depth_moments,
+    at::optional<at::Tensor> median_range
 );
 
 void launch_rasterize_to_pixels_from_world_3dgs_parallel_batch_fwd_kernel(
