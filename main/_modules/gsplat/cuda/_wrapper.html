@@ -2748,6 +2748,7 @@
     <span class="n">return_last_ids</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">unsafe_masked_tile_outputs</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">return_depth_dispersion</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">return_median_range</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Rasterizes Gaussians to pixels, returning extra information for debugging.</span>
 
@@ -2812,6 +2813,7 @@
         <span class="n">sample_counts</span><span class="p">,</span>
         <span class="n">render_normals</span><span class="p">,</span>
         <span class="n">depth_moments</span><span class="p">,</span>
+        <span class="n">median_range</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">=</span> <span class="n">_make_lazy_cuda_func</span><span class="p">(</span><span class="s2">"rasterize_to_pixels_from_world_3dgs"</span><span class="p">)(</span>
         <span class="n">means</span><span class="o">.</span><span class="n">contiguous</span><span class="p">(),</span>
         <span class="n">quats</span><span class="o">.</span><span class="n">contiguous</span><span class="p">(),</span>
@@ -2846,11 +2848,14 @@
         <span class="n">return_last_ids</span><span class="p">,</span>
         <span class="n">unsafe_masked_tile_outputs</span><span class="p">,</span>
         <span class="n">return_depth_dispersion</span><span class="p">,</span>
+        <span class="n">return_median_range</span><span class="o">=</span><span class="n">return_median_range</span><span class="p">,</span>
     <span class="p">)</span>
 
     <span class="n">outputs</span> <span class="o">=</span> <span class="p">(</span><span class="n">render_colors</span><span class="p">,</span> <span class="n">render_alphas</span><span class="p">,</span> <span class="n">last_ids</span><span class="p">,</span> <span class="n">sample_counts</span><span class="p">,</span> <span class="n">render_normals</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">return_depth_dispersion</span><span class="p">:</span>
         <span class="n">outputs</span> <span class="o">+=</span> <span class="p">(</span><span class="n">depth_moments</span><span class="p">,)</span>
+    <span class="k">if</span> <span class="n">return_median_range</span><span class="p">:</span>
+        <span class="n">outputs</span> <span class="o">+=</span> <span class="p">(</span><span class="n">median_range</span><span class="p">,)</span>
     <span class="k">return</span> <span class="n">outputs</span>
 
 

@@ -641,6 +641,7 @@
     <span class="n">velocities</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tensor</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>  <span class="c1"># [..., N, 3]</span>
     <span class="n">rays_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tensor</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>  <span class="c1"># [..., C, H, W]</span>
     <span class="n">lidar_phase_modeling</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">return_median_range</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Tensor</span><span class="p">,</span> <span class="n">Tensor</span><span class="p">,</span> <span class="n">Dict</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Rasterize a set of 3D Gaussians (N) to a batch of image planes (C).</span>
 
@@ -823,6 +824,14 @@
 <span class="sd">            equal twice the corresponding weighted variance. Requires</span>
 <span class="sd">            ``with_eval3d=True``. An exact zero hit distance is clamped to the</span>
 <span class="sd">            smallest positive float for the logarithm. Default is False.</span>
+<span class="sd">        return_median_range: Return the float32 tensor ``meta["median_range"]`` with</span>
+<span class="sd">            shape ``[..., C, H, W, 1]``. It stores the first hit distance in</span>
+<span class="sd">            compositing order at which accumulated opacity reaches 0.5, or</span>
+<span class="sd">            zero if the threshold is not reached. ``Ed`` still returns the</span>
+<span class="sd">            expected hit distance. Requires ``camera_model="lidar"``,</span>
+<span class="sd">            ``with_ut=True``, ``with_eval3d=True``, a hit-distance render mode</span>
+<span class="sd">            and ``RendererConfig_MixedBatch``. Use ``torch.no_grad()`` or</span>
+<span class="sd">            ``torch.inference_mode()``. Default is False.</span>
 <span class="sd">        global_z_order: Whether to use z-depth (True) or Euclidean distance (False) for</span>
 <span class="sd">            sorting Gaussians during rasterization. When True, Gaussians are sorted by their</span>
 <span class="sd">            z-coordinate in camera space. When False, they are sorted by their Euclidean</span>
@@ -936,6 +945,19 @@
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">renderer_config</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2"> requires with_eval3d=True; "</span>
             <span class="s2">"the non-eval3d path only supports RendererConfig_MixedBatch."</span>
         <span class="p">)</span>
+    <span class="k">if</span> <span class="n">return_median_range</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">camera_model</span> <span class="o">!=</span> <span class="s2">"lidar"</span> <span class="ow">or</span> <span class="ow">not</span> <span class="p">(</span><span class="n">with_ut</span> <span class="ow">and</span> <span class="n">with_eval3d</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s2">"return_median_range requires LiDAR with_ut=True and with_eval3d=True"</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">render_mode_has_hit_distance</span><span class="p">(</span><span class="n">render_mode</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"return_median_range requires a hit-distance render_mode"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">renderer_config</span><span class="p">,</span> <span class="n">RendererConfig_MixedBatch</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"return_median_range requires RendererConfig_MixedBatch"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">torch</span><span class="o">.</span><span class="n">is_grad_enabled</span><span class="p">():</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s2">"return_median_range is inference-only; use torch.no_grad() or torch.inference_mode()"</span>
+            <span class="p">)</span>
     <span class="n">renderer_config_impl</span> <span class="o">=</span> <span class="n">_renderer_config_type</span><span class="p">(</span><span class="n">renderer_config</span><span class="p">)</span>
 
     <span class="c1"># Both paths run the single C++ orchestrator. `distributed` is honored as</span>
@@ -982,6 +1004,7 @@
         <span class="n">isect_offsets</span><span class="p">,</span>
         <span class="n">tile_width</span><span class="p">,</span>
         <span class="n">tile_height</span><span class="p">,</span>
+        <span class="n">median_range</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">=</span> <span class="n">_make_lazy_cuda_func</span><span class="p">(</span><span class="s2">"rasterization_3dgs"</span><span class="p">)(</span>
         <span class="n">means</span><span class="o">.</span><span class="n">contiguous</span><span class="p">(),</span>
         <span class="n">covars</span><span class="o">.</span><span class="n">contiguous</span><span class="p">()</span> <span class="k">if</span> <span class="n">covars</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
@@ -1035,6 +1058,7 @@
         <span class="n">velocities</span><span class="o">.</span><span class="n">contiguous</span><span class="p">()</span> <span class="k">if</span> <span class="n">velocities</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">rays_time</span><span class="o">.</span><span class="n">contiguous</span><span class="p">()</span> <span class="k">if</span> <span class="n">rays_time</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">lidar_phase_modeling</span><span class="p">,</span>
+        <span class="n">return_median_range</span><span class="p">,</span>
     <span class="p">)</span>
 
     <span class="k">if</span> <span class="n">absgrad</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">with_eval3d</span><span class="p">:</span>
@@ -1070,6 +1094,8 @@
         <span class="s2">"n_cameras"</span><span class="p">:</span> <span class="n">C</span><span class="p">,</span>
     <span class="p">}</span>
 
+    <span class="k">if</span> <span class="n">return_median_range</span><span class="p">:</span>
+        <span class="n">meta</span><span class="p">[</span><span class="s2">"median_range"</span><span class="p">]</span> <span class="o">=</span> <span class="n">median_range</span>
     <span class="k">if</span> <span class="n">extra_signals</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">meta</span><span class="p">[</span><span class="s2">"render_extra_signals"</span><span class="p">]</span> <span class="o">=</span> <span class="n">render_extra_signals</span>
     <span class="k">if</span> <span class="n">return_normals</span><span class="p">:</span>
