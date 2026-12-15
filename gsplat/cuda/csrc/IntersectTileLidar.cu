@@ -506,9 +506,7 @@ void launch_intersect_tile_lidar_kernel(
     );
 }
 
-static __global__ void remap_lidar_phase_flatten_ids_kernel(
-    int32_t *flatten_ids, int64_t count, uint32_t num_gaussians
-)
+static __global__ void remap_lidar_phase_flatten_ids_kernel(int32_t *flatten_ids, int64_t count, uint32_t num_gaussians)
 {
     const int64_t first  = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     const int64_t stride = static_cast<int64_t>(gridDim.x) * blockDim.x;

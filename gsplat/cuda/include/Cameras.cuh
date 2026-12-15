@@ -596,8 +596,7 @@ struct BaseCameraModel
             // Exit early if we have a global shutter sensor
             return {
                 {image_point_start.x, image_point_start.y},
-                valid_start,
-                0.f
+                valid_start, 0.f
             };
         }
 
@@ -627,8 +626,7 @@ struct BaseCameraModel
             // Still return projection result at end of frame
             return {
                 {image_point_end.x, image_point_end.y},
-                false,
-                1.f
+                false, 1.f
             };
         }
 
@@ -678,8 +676,7 @@ struct BaseCameraModel
 
         return {
             {image_points_rs_prev.x, image_points_rs_prev.y},
-            valid,
-            projected_frame_time
+            valid, projected_frame_time
         };
     }
 };
@@ -760,8 +757,7 @@ struct PerfectPinholeCameraModel
 // +Z forward). Focal lengths are pixels per radian and the principal point is
 // the zero-longitude / zero-latitude image coordinate.
 template<typename ExternalDistortionModel>
-struct SphericalCameraModel
-    : BaseCameraModel<SphericalCameraModel<ExternalDistortionModel>, ExternalDistortionModel>
+struct SphericalCameraModel : BaseCameraModel<SphericalCameraModel<ExternalDistortionModel>, ExternalDistortionModel>
 {
     using Base = BaseCameraModel<SphericalCameraModel<ExternalDistortionModel>, ExternalDistortionModel>;
 
@@ -797,19 +793,18 @@ struct SphericalCameraModel
         const float ray_norm        = numerically_stable_norm2(horizontal_norm, cam_ray.y);
         if(ray_norm <= std::numeric_limits<float>::epsilon())
         {
-            return {{0.f, 0.f}, false};
+            return {
+                {0.f, 0.f},
+                false
+            };
         }
 
         const float longitude = atan2f(cam_ray.x, cam_ray.z);
         const float latitude  = atan2f(cam_ray.y, horizontal_norm);
-        const glm::fvec2 image_point = {
-            parameters.focal_length[0] * longitude + parameters.principal_point[0],
-            parameters.focal_length[1] * latitude + parameters.principal_point[1]
-        };
-        return {
-            image_point,
-            image_point_in_image_bounds_margin(image_point, parameters.resolution, margin_factor)
-        };
+        const glm::fvec2 image_point
+            = {parameters.focal_length[0] * longitude + parameters.principal_point[0],
+               parameters.focal_length[1] * latitude + parameters.principal_point[1]};
+        return {image_point, image_point_in_image_bounds_margin(image_point, parameters.resolution, margin_factor)};
     }
 
     inline __device__ CameraRay image_point_to_camera_ray_impl(glm::fvec2 image_point) const
@@ -820,11 +815,7 @@ struct SphericalCameraModel
         const float longitude = angles.x;
         const float latitude  = angles.y;
         const float cos_lat   = cosf(latitude);
-        const glm::fvec3 ray = {
-            sinf(longitude) * cos_lat,
-            sinf(latitude),
-            cosf(longitude) * cos_lat
-        };
+        const glm::fvec3 ray  = {sinf(longitude) * cos_lat, sinf(latitude), cosf(longitude) * cos_lat};
         return {ray / glm::length(ray), true};
     }
 };

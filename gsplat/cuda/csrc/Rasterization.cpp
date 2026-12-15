@@ -2610,9 +2610,7 @@ RasterizeToPixelsFromWorld3DGSFwdResult rasterize_to_pixels_from_world_3dgs_fwd(
             "velocities must have shape [*batch, N, 3], got ",
             velocities.value().sizes()
         );
-        TORCH_CHECK_VALUE(
-            rays.has_value() && rays_time.has_value(), "velocities require explicit rays and rays_time"
-        );
+        TORCH_CHECK_VALUE(rays.has_value() && rays_time.has_value(), "velocities require explicit rays and rays_time");
     }
     if(rays_time.has_value())
     {
@@ -2912,17 +2910,17 @@ RasterizeToPixelsFromWorld3DGSFwdResult rasterize_to_pixels_from_world_3dgs_fwd(
     }
 
     return {
-        .renders          = renders,
-        .alphas           = alphas,
-        .last_ids         = last_ids,
-        .batches_per_tile = batches_per_tile,
-        .batch_offsets    = batch_offsets,
-        .fwd_batch_state  = fwd_batch_state,
+        .renders                = renders,
+        .alphas                 = alphas,
+        .last_ids               = last_ids,
+        .batches_per_tile       = batches_per_tile,
+        .batch_offsets          = batch_offsets,
+        .fwd_batch_state        = fwd_batch_state,
         .fwd_depth_moment_state = fwd_depth_moment_state,
-        .compose_c_stop   = compose_c_stop,
-        .priming_state    = priming_state,
-        .depth_moments = depth_moments,
-        .median_range = median_range,
+        .compose_c_stop         = compose_c_stop,
+        .priming_state          = priming_state,
+        .depth_moments          = depth_moments,
+        .median_range           = median_range,
     };
 #endif // !GSPLAT_BUILD_3DGUT
 }
@@ -3437,9 +3435,8 @@ namespace
                 = optional_outputs.sample_counts.value_or(at::empty({0}, means.options().dtype(at::kInt)));
             at::Tensor normals_output
                 = optional_outputs.normals.value_or(at::empty({0}, means.options().dtype(at::kFloat)));
-            at::Tensor depth_moments_output = fwd.depth_moments.defined()
-                ? fwd.depth_moments
-                : at::empty({0}, means.options().dtype(at::kFloat));
+            at::Tensor depth_moments_output
+                = fwd.depth_moments.defined() ? fwd.depth_moments : at::empty({0}, means.options().dtype(at::kFloat));
 
             if(!return_normals)
             {
@@ -3461,9 +3458,9 @@ namespace
         )
         {
             RasterizeFromWorldGrad grad{
-                .renders = as_optional_tensor(grad_outputs[FwdOutput::RENDERS]),
-                .alphas  = as_optional_tensor(grad_outputs[FwdOutput::ALPHAS]),
-                .normals = as_optional_tensor(grad_outputs[FwdOutput::NORMALS]),
+                .renders       = as_optional_tensor(grad_outputs[FwdOutput::RENDERS]),
+                .alphas        = as_optional_tensor(grad_outputs[FwdOutput::ALPHAS]),
+                .normals       = as_optional_tensor(grad_outputs[FwdOutput::NORMALS]),
                 .depth_moments = as_optional_tensor(grad_outputs[FwdOutput::DEPTH_MOMENTS]),
             };
             RasterizeBwdResult g = apply_bwd<&rasterize_to_pixels_from_world_3dgs_bwd>(ctx, grad);
@@ -3563,9 +3560,8 @@ namespace
                 .sample_counts
                 = return_sample_counts ? at::optional<at::Tensor>(outputs[FwdOutput::SAMPLE_COUNTS]) : c10::nullopt,
                 .normals = return_normals ? at::optional<at::Tensor>(outputs[FwdOutput::NORMALS]) : c10::nullopt,
-                .depth_moments = return_depth_dispersion
-                    ? at::optional<at::Tensor>(outputs[FwdOutput::DEPTH_MOMENTS])
-                    : c10::nullopt,
+                .depth_moments
+                = return_depth_dispersion ? at::optional<at::Tensor>(outputs[FwdOutput::DEPTH_MOMENTS]) : c10::nullopt,
                 .median_range = c10::nullopt,
             };
         }

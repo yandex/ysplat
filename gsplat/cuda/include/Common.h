@@ -26,10 +26,10 @@
 
 namespace gsplat
 {
-constexpr uint32_t DEPTH_MOMENT_COUNT = 4;
-constexpr uint32_t DEPTH_FIRST_MOMENT = 0;
-constexpr uint32_t DEPTH_SECOND_MOMENT = 1;
-constexpr uint32_t LOG_DEPTH_FIRST_MOMENT = 2;
+constexpr uint32_t DEPTH_MOMENT_COUNT      = 4;
+constexpr uint32_t DEPTH_FIRST_MOMENT      = 0;
+constexpr uint32_t DEPTH_SECOND_MOMENT     = 1;
+constexpr uint32_t LOG_DEPTH_FIRST_MOMENT  = 2;
 constexpr uint32_t LOG_DEPTH_SECOND_MOMENT = 3;
 
 //
@@ -80,11 +80,11 @@ using mat3x2 = glm::mat<3, 2, float>;
 //
 enum CameraModelType
 {
-    PINHOLE = 0,
-    ORTHO   = 1,
-    FISHEYE = 2,
-    FTHETA  = 3,
-    LIDAR   = 4,
+    PINHOLE   = 0,
+    ORTHO     = 1,
+    FISHEYE   = 2,
+    FTHETA    = 3,
+    LIDAR     = 4,
     SPHERICAL = 5,
 };
 

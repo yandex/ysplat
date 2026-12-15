@@ -528,19 +528,17 @@ def clamp_element_angles_to_fov(
     element_angles: Tensor,
 ) -> Tensor:
     """
-    (1) The reason is that the FOV is computed from averaged angles, 
-        so the real edge angles inevitably stick out beyond it; 
-    (2) without clamping, this leads either to assertion failures 
-        or to a silent wrap into the opposite tile, producing an empty pixel / hole at the edge; 
-    (3) clamping to the boundary puts the pixel into the edge tile, which is geometrically correct; 
-    (4) this only affects addressing — the `rays` tensor is not touched, and the values are 
+    (1) The reason is that the FOV is computed from averaged angles,
+        so the real edge angles inevitably stick out beyond it;
+    (2) without clamping, this leads either to assertion failures
+        or to a silent wrap into the opposite tile, producing an empty pixel / hole at the edge;
+    (3) clamping to the boundary puts the pixel into the edge tile, which is geometrically correct;
+    (4) this only affects addressing — the `rays` tensor is not touched, and the values are
         computed using the exact rays;
-    (5) the margin is a safeguard against the floating-point round-trip: clamping exactly to 
+    (5) the margin is a safeguard against the floating-point round-trip: clamping exactly to
         the boundary could make the angle “pop out” again, while the margin is geometrically negligible.
     """
-    element_angles = element_angles.to(
-        device=parameters.device, dtype=parameters.dtype
-    )
+    element_angles = element_angles.to(device=parameters.device, dtype=parameters.dtype)
     rel = relative_sensor_angles(parameters, element_angles)
     rel_az = rel[..., 0]
     rel_el = rel[..., 1]
@@ -557,9 +555,7 @@ def clamp_element_angles_to_fov(
     rel_az = torch.where(
         beyond & nearest_is_end, torch.full_like(rel_az, span_az), rel_az
     )
-    rel_az = torch.where(
-        beyond & ~nearest_is_end, torch.zeros_like(rel_az), rel_az
-    )
+    rel_az = torch.where(beyond & ~nearest_is_end, torch.zeros_like(rel_az), rel_az)
     rel_az = torch.clamp(rel_az, margin_az, span_az - margin_az)
     # Relative elevation is a plain offset (not normalized) — direct clamp.
     rel_el = torch.clamp(rel_el, margin_el, span_el - margin_el)
@@ -636,9 +632,7 @@ def compute_angles_to_values_map(
     ``num_threads`` controls the number of CPU threads used to query the KD-tree.
     Pass ``-1`` to use all CPU threads.
     """
-    assert (
-        element_rays.ndim == 2 and element_rays.shape[-1] == 3
-    ), element_rays.shape
+    assert element_rays.ndim == 2 and element_rays.shape[-1] == 3, element_rays.shape
     assert values.shape == element_rays.shape[:1], (
         values.shape,
         element_rays.shape,
@@ -650,9 +644,10 @@ def compute_angles_to_values_map(
     assert (
         not dtype.is_floating_point and not dtype.is_complex
     ), "The dtype for the angles to values map must be an integer type"
-    assert (
-        torch.iinfo(dtype).max >= int(values.max().item())
-        and torch.iinfo(dtype).min <= int(values.min().item())
+    assert torch.iinfo(dtype).max >= int(values.max().item()) and torch.iinfo(
+        dtype
+    ).min <= int(
+        values.min().item()
     ), "The dtype for the angles to values map must be able to store all values"
 
     grid_rays = _compute_fov_grid_rays(lidar, resolution_factor)
@@ -728,9 +723,7 @@ def compute_angles_to_columns_map(
     ), "Bug: sensor rays must be valid in the FOV of the sensor"
 
     # Elements are in row-major order (flat_idx = row * n_columns + col), so column index = idx % n_columns.
-    columns = (
-        torch.arange(sensor_angles.shape[0], dtype=torch.int64) % lidar.n_columns
-    )
+    columns = torch.arange(sensor_angles.shape[0], dtype=torch.int64) % lidar.n_columns
 
     return compute_angles_to_values_map(
         lidar,
@@ -844,9 +837,7 @@ def compute_tiles_to_elements_map(
     else:
         # Measured per-element angles (non-separable scan patterns) instead of
         # the idealized separable grid; see clamp_element_angles_to_fov.
-        angles = clamp_element_angles_to_fov(
-            parameters, element_angles.reshape(-1, 2)
-        )
+        angles = clamp_element_angles_to_fov(parameters, element_angles.reshape(-1, 2))
         assert angles.shape[:1] == elements.shape[:1], (
             angles.shape,
             elements.shape,
@@ -899,11 +890,9 @@ def compute_histogram_equalization(
         elements = parameters.create_elements()
         angles = parameters.elements_to_sensor_angles(elements)
     else:
-        # Measured per-element angles (non-separable scan patterns); 
+        # Measured per-element angles (non-separable scan patterns);
         # see clamp_element_angles_to_fov.
-        angles = clamp_element_angles_to_fov(
-            parameters, element_angles.reshape(-1, 2)
-        )
+        angles = clamp_element_angles_to_fov(parameters, element_angles.reshape(-1, 2))
     angles = angles.reshape(parameters.n_rows, parameters.n_columns, 2)
     angles = relative_sensor_angles(parameters, angles)
     angles_az = angles[..., 0]
